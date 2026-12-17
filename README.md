@@ -15,9 +15,9 @@ Named equipment sets, put back on with one button.
 - **Equipping.** The equip button always holds the next piece of the selected set that is in your
   bags. **Right-click it**, as you would in the bags, and the piece goes on and the button moves to
   the following one. A red count in its corner says how many are left.
-- **Complete.** Once the set is fully on, the button gets a green frame and becomes a normal
-  quickslot. It holds the main weapon by default, if that has been dragged on, or anything you drop
-  on it. Each set keeps its own, and **Reset complete button** goes back to the default.
+- **Complete.** Once the set is fully on, the button gets a green frame and
+  shows the main weapon's picture. Drop anything on it to turn it into a quickslot holding that.
+  Each set keeps its own, and **Reset complete button** goes back to the picture.
 - **Missing pieces.** If any piece is neither worn nor in the bags, the set is blocked. The button
   equips nothing and shows the number of missing pieces in red, and the window lists them.
 - **Active set.** The window title and the hover panel show which set you are wearing the most of,
@@ -70,10 +70,16 @@ Slot colours: green worn, yellow in bags, red missing, grey not part of the set.
   the cell gets an orange corner, the button an orange frame, and the window shows a hint. Dropping
   each copy onto its own slot gives it data, which goes on the Quickslot and picks exactly that copy.
   The 3 s bag-index hold (`WARDROBE.Consume`) is kept as a guard against stale bag reads.
-- **The complete button** is a separate Quickslot (`finishSlot`), shown once a set is fully on. It
-  holds `set.finish` (`{ type, data }`, whatever the player dropped on it), else the main-hand
-  piece's data (`WARDROBE.Finish`), else nothing, with the main-hand art drawn over the empty slot.
-  "Emptying" it means making a new one, because `SetShortcut( nil )` misbehaves.
+- **The complete button.** Once a set is fully on, the button shows the set's art, and its frame
+  accepts a drop. A dropped shortcut is stored as `set.finish` (`{ type, data }`) and shown on a
+  separate Quickslot (`finishSlot`). There is no default quickslot. Drag data for an item has a zero type ID
+  (`0x<instance>,0x00000000`, as in every savefile here), so a quickslot finds the item only in the
+  bags and draws a worn item as a black square. On a complete set everything is worn, so a dropped
+  item gets its icon drawn over the quickslot (`WARDROBE.FinishIcon`): from the drop, or else looked
+  up through the links by instance. The icon is mouse-invisible, so clicks reach the quickslot. All drawn item art is
+  stacked from the item's background, quality and icon images in `AlphaBlend`
+  (`WARDROBE.ItemImages`, as LootLogs does); a bare icon on the default blend mode drew wrong in game. "Emptying" the quickslot means
+  making a new one, because `SetShortcut( nil )` misbehaves.
 - Take-offs: `WARDROBE.TakeOffFirst` in `Constants.lua` lists the slots. `Status` sets `takeOff`
   when the next piece's slot holds an item no set entry claimed. The button then shows an OFF step,
   and its frame click runs `WARDROBE.TakeOff`, which is `Backpack:PerformItemDrop` into the first

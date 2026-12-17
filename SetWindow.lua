@@ -310,6 +310,8 @@ function WARDROBE.SetWindow.New()
 		icon:SetSize( WARDROBE.IconSize, WARDROBE.IconSize )
 		icon:SetBackColor( WARDROBE.Colors.iconBg )
 		icon:SetMouseVisible( false )
+		-- a game icon has to blend with the dark backing, not punch through it (LootLogs/LootRow.lua)
+		icon:SetBlendMode( Turbine.UI.BlendMode.AlphaBlend )
 		cell.icon = icon
 
 		-- native size, centred: forcing an ItemControl smaller clips its art (ItemAssist/SlotWindow.lua).

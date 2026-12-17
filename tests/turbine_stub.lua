@@ -128,7 +128,7 @@ local function NewControl( kind )
 	function c:AttachEdges( l, t, r, b ) self._edges = { l, t, r, b } end
 	function c:GetEdges()              return self._edges end
 	function c:SetBackColorBlendMode() end
-	function c:SetBlendMode() end
+	function c:SetBlendMode( v ) self._blend = v end
 	function c:SetWantsKeyEvents() end
 	function c:Focus() end
 	function c:Activate() end
@@ -290,6 +290,8 @@ function stub.NewItem( name, data, icon )
 		return {
 			GetName = function() return outer._name end,
 			GetIconImageID = function() return outer._icon end,
+			-- backing images: the icon id plus 9000, so a test can tell the layers apart
+			GetBackgroundImageID = function() return outer._icon and outer._icon + 9000 end,
 		}
 	end
 	return item

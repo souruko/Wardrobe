@@ -170,11 +170,9 @@ check( "head captured", select( 2, WARDROBE.FindEntry( set, HEAD ) ).data, HELM 
 check( "selected", WARDROBE.Settings.selected, 1 )
 check( "complete", WARDROBE.IsComplete( StatusOf() ), true )
 check( "complete: no word on the button", WARDROBE.Button.slot.mark:GetText(), "" )
-check( "complete: the set's picture (chest, no main hand)", WARDROBE.Button.slot.art:GetBackground(), 202 )
+check( "complete: the set's picture (chest, no main hand)", WARDROBE.Button.slot.artLayers.icon:GetBackground(), 202 )
 check( "picture shown", WARDROBE.Button.slot.art:IsVisible(), true )
-check( "over an empty quickslot to drop on", WARDROBE.Button.slot.finishSlot:IsVisible(), true )
-check( "which holds nothing", WARDROBE.Button.slot.finishSlot:GetShortcut(), nil )
-check( "picture drawn above it", WARDROBE.Button.slot.art:GetZOrder() > WARDROBE.Button.slot.finishSlot:GetZOrder(), true )
+check( "no empty quickslot over it", WARDROBE.Button.slot.finishSlot:IsVisible(), false )
 check( "saved", stub.store.character.wardrobeSettings ~= nil, true )
 check( "active set", WARDROBE.State.active, 1 )
 check( "window title names it", WARDROBE.Window.window:GetText(), "Wardrobe - wearing: Set 1 (3/3)" )
@@ -243,14 +241,56 @@ check( "corner counts down", WARDROBE.Button.slot.badge:GetText(), "1" )
 check( "click 2 equips the sword", Click( WARDROBE.Button, MAIN ), items.sword )
 check( "complete", WARDROBE.IsComplete( StatusOf() ), true )
 check( "corner count gone", WARDROBE.Button.slot.badge:GetText(), "" )
--- the sword was dragged on (it has data), so the complete button is a real quickslot of it
-check( "complete button holds the main hand", WARDROBE.Button.slot.finishSlot:GetShortcut():GetItem(), items.sword )
-check( "complete button shown", WARDROBE.Button.slot.finishSlot:IsVisible(), true )
-check( "no picture over a loaded one", WARDROBE.Button.slot.art:IsVisible(), false )
+-- the set's picture by default (the main hand), no quickslot: an unset one drew black in game
+check( "picture: the main hand", WARDROBE.Button.slot.artLayers.icon:GetBackground(), 205 )
+check( "picture shown", WARDROBE.Button.slot.art:IsVisible(), true )
+check( "no quickslot by default", WARDROBE.Button.slot.finishSlot:IsVisible(), false )
+check( "frame takes a drop", WARDROBE.Button.slot.frame._allowDrop, true )
 
--- the player drops something else on it: that set keeps it
-WARDROBE.Button.slot.finishSlot:SetShortcut( stub.NewShortcut( 6, "0x7000ABCD" ) )
-WARDROBE.Button.slot.finishSlot.ShortcutChanged()
+-- the player drops something on it: that set keeps it, on a quickslot in place of the picture
+local dropOk = nil
+WARDROBE.Button.slot.frame.DragDrop( nil, { DragDropInfo = {
+	GetShortcut = function() return stub.NewShortcut( 6, "0x7000ABCD" ) end,
+	SetSuccessful = function( _, v ) dropOk = v end,
+} } )
+check( "the dropped thing is not moved", dropOk, false )
+check( "not loaded inside the drop", WARDROBE.Button.slot.finishSlot:IsVisible(), false )
+stub.Tick( 0.2 )
+stub.command:Execute( "wardrobe", "debug" )
+local reported = false
+for _, l in ipairs( stub.lines ) do
+	if string.find( l, "complete quickslot: visible true", 1, true ) and string.find( l, "data 0x7000ABCD", 1, true ) then reported = true end
+end
+check( "debug reports the complete quickslot", reported, true )
+check( "shown on its quickslot", WARDROBE.Button.slot.finishSlot:IsVisible(), true )
+check( "picture hidden", WARDROBE.Button.slot.art:IsVisible(), false )
+
+-- a worn item dropped on it: a quickslot cannot draw a worn item, so its icon goes over the slot
+WARDROBE.Button.slot.frame.DragDrop( nil, { DragDropInfo = {
+	GetShortcut = function() return stub.NewShortcut( 2, items.helm._data ) end,
+	SetSuccessful = function() end,
+} } )
+stub.Tick( 0.2 )
+check( "item kept with its icon", WARDROBE.Settings.sets[1].finish.images.icon, 201 )
+check( "icon drawn over the quickslot", WARDROBE.Button.slot.art:IsVisible(), true )
+check( "the item's icon", WARDROBE.Button.slot.artLayers.icon:GetBackground(), 201 )
+check( "quickslot still there to click", WARDROBE.Button.slot.finishSlot:IsVisible(), true )
+check( "icon above it, clicks pass through", WARDROBE.Button.slot.art:GetZOrder() > WARDROBE.Button.slot.finishSlot:GetZOrder()
+	and not WARDROBE.Button.slot.art:IsMouseVisible(), true )
+check( "icon survives the savefile", WARDROBE.Normalise( stub.store.character.wardrobeSettings ).sets[1].finish.images.icon, 201 )
+check( "its background layer too", WARDROBE.Button.slot.artLayers.background:GetBackground(), 9201 )
+check( "drawn in AlphaBlend", WARDROBE.Button.slot.artLayers.icon._blend, Turbine.UI.BlendMode.AlphaBlend )
+
+-- an older save without the icon: found by the linked name of the item with that instance
+WARDROBE.Settings.sets[1].finish.images = nil
+WARDROBE.Link( "Helm", items.helm._data )
+WARDROBE.Refresh( true )
+check( "icon found from the link", WARDROBE.Button.slot.artLayers.icon:GetBackground(), 201 )
+check( "and shown", WARDROBE.Button.slot.art:IsVisible(), true )
+
+-- a skill again for the checks below
+WARDROBE.SetFinish( stub.NewShortcut( 6, "0x7000ABCD" ) )
+stub.Tick( 0.2 )
 check( "dropped shortcut kept", WARDROBE.Settings.sets[1].finish.data, "0x7000ABCD" )
 check( "of its type", WARDROBE.Settings.sets[1].finish.type, 6 )
 check( "and shown", WARDROBE.Button.slot.finishSlot:GetShortcut():GetData(), "0x7000ABCD" )
@@ -261,7 +301,8 @@ WARDROBE.Window:Show()
 check( "reset offered", WARDROBE.Window.finishButton:IsVisible(), true )
 WARDROBE.Window.finishButton.Click()
 check( "reset", WARDROBE.Settings.sets[1].finish, nil )
-check( "back to the main hand", WARDROBE.Button.slot.finishSlot:GetShortcut():GetItem(), items.sword )
+check( "back to the picture", WARDROBE.Button.slot.art:IsVisible(), true )
+check( "quickslot gone", WARDROBE.Button.slot.finishSlot:IsVisible(), false )
 check( "reset hidden again", WARDROBE.Window.finishButton:IsVisible(), false )
 check( "nothing left to click", ButtonItem( WARDROBE.Button ), nil )
 check( "complete: name green", WARDROBE.Button.nameLabel:GetForeColor(), WARDROBE.Colors.worn )
@@ -343,7 +384,7 @@ check( "take-off step", step ~= nil and step.slot, RING2 )
 check( "of the foreign ring", step and step.item, items.ringA2 )
 check( "button shows OFF", WARDROBE.Button.slot.mark:GetText(), "OFF" )
 check( "in blue", WARDROBE.Button.slot.frame:GetBackColor(), WARDROBE.Colors.takeOff )
-check( "with the ring's picture", WARDROBE.Button.slot.art:GetBackground(), 203 )
+check( "with the ring's picture", WARDROBE.Button.slot.artLayers.icon:GetBackground(), 203 )
 check( "no quickslot during the step", WARDROBE.Button.slot.quickslot:IsVisible(), false )
 
 -- nothing happens by itself: only a click takes it off

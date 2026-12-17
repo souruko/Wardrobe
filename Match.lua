@@ -56,6 +56,24 @@ function WARDROBE.ItemName( item )
 
 end
 
+-- The layers a game item icon is drawn from, as LootLogs/UI/Window/LootRow.lua builds them:
+-- { background, quality, icon }, bottom to top. nil without an icon - the backings alone would
+-- draw an empty frame. Plain numbers, so it can go in the savefile.
+function WARDROBE.ItemImages( item )
+
+	local icon = WARDROBE.ItemIcon( item )
+	if icon == nil then return nil end
+
+	local function Try( getter )
+		local ok, value = pcall( function() local info = item:GetItemInfo(); return info[ getter ]( info ) end )
+		if ok and type( value ) == "number" and value > 0 then return value end
+		return nil
+	end
+
+	return { background = Try( "GetBackgroundImageID" ), quality = Try( "GetQualityImageID" ), icon = icon }
+
+end
+
 function WARDROBE.ItemIcon( item )
 
 	if item == nil then return nil end

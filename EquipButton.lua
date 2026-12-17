@@ -54,6 +54,9 @@ function WARDROBE.EquipSlot.New( parent, left, top )
 	inner:SetMouseVisible( false )
 
 	-- the set's art, shown once everything is on: a picture of the set rather than a word
+	-- Drawn like the game draws an item: its background, quality frame and icon stacked, each in
+	-- AlphaBlend. On the default blend mode the icon's transparent parts do not blend with what is
+	-- behind (seen in game; LootLogs/UI/Window/LootRow.lua explains the rule).
 	local art = Turbine.UI.Control()
 	art:SetParent( frame )
 	art:SetPosition( 4, 4 )
@@ -61,6 +64,37 @@ function WARDROBE.EquipSlot.New( parent, left, top )
 	art:SetMouseVisible( false )
 	art:SetVisible( false )
 	self.art = art
+
+	local artLayers = {}
+	for _, name in ipairs( { "background", "quality", "icon" } ) do
+		local layer = Turbine.UI.Control()
+		layer:SetParent( art )
+		layer:SetSize( WARDROBE.IconSize, WARDROBE.IconSize )
+		layer:SetMouseVisible( false )
+		layer:SetBlendMode( Turbine.UI.BlendMode.AlphaBlend )
+		layer:SetVisible( false )
+		artLayers[ name ] = layer
+	end
+	self.artLayers = artLayers
+
+	-- shows images ({ background, quality, icon } or a bare icon id); false if there is no icon
+	local function ShowArt( images )
+
+		if type( images ) == "number" then images = { icon = images } end
+		if images == nil or images.icon == nil then return false end
+
+		for name, layer in pairs( artLayers ) do
+			local id = tonumber( images[ name ] )
+			local ok = id ~= nil and pcall( function() layer:SetBackground( id ) end )
+			layer:SetVisible( ok and true or false )
+		end
+
+		if not artLayers.icon:IsVisible() then return false end
+
+		art:SetVisible( true )
+		return true
+
+	end
 
 	local quickslot = Turbine.UI.Lotro.Quickslot()
 	quickslot:SetParent( frame )
@@ -110,11 +144,14 @@ function WARDROBE.EquipSlot.New( parent, left, top )
 	self.badge = badge
 
 	---------------------------------------------------------------------------------------------------
-	-- the complete button: a quickslot of its own, shown once the whole set is on. It holds the set's
-	-- finish shortcut (WARDROBE.Finish) and takes whatever the player drops on it, which becomes the
-	-- set's new one. A quickslot cannot be emptied (SetShortcut( nil ) misbehaves), so going back to
-	-- "nothing" means a new, never-loaded one. The art sits above it while it is empty: an empty
-	-- quickslot draws nothing, and the mouse-invisible art lets drops through.
+	-- the complete button. Once the whole set is on, the button shows the set's picture, and the
+	-- frame takes a drop: whatever the player drops (an item, a skill, an emote) becomes the set's
+	-- finish shortcut (WARDROBE.Finish), shown on a quickslot of its own in place of the picture.
+	--
+	-- In game, a quickslot here drew a plain black square both when empty and when loaded with the
+	-- main hand's link data, covering the picture. So none is shown unless the player dropped one.
+	-- A quickslot cannot be emptied (SetShortcut( nil ) misbehaves): going back to "nothing" means a
+	-- new, never-loaded one.
 	---------------------------------------------------------------------------------------------------
 
 	local finishSlot, finishKey = nil, nil
@@ -228,6 +265,16 @@ function WARDROBE.EquipSlot.New( parent, left, top )
 	end
 
 	-- with the quickslot hidden the frame takes the click: that is the take-off step
+	-- a drop on the complete picture becomes the set's own shortcut; the item itself stays put
+	frame:SetAllowDrop( true )
+	frame.DragDrop = function( sender, args )
+		if not self.complete or args == nil or args.DragDropInfo == nil then return end
+		local dropped = nil
+		pcall( function() dropped = args.DragDropInfo:GetShortcut() end )
+		pcall( function() args.DragDropInfo:SetSuccessful( false ) end )
+		WARDROBE.SetFinish( dropped )
+	end
+
 	frame.MouseClick = function( sender, args )
 		if args ~= nil and args.Button ~= nil and args.Button ~= Turbine.UI.MouseButton.Left then return end
 		local step = self.takeOff
@@ -256,6 +303,7 @@ function WARDROBE.EquipSlot.New( parent, left, top )
 		self.item, self.data, self.takeOff = nil, nil, nil
 		quickslot:SetVisible( false )
 		itemControl:SetVisible( false )
+		self.complete = false
 		finishSlot:SetVisible( false )
 		art:SetVisible( false )
 		badge:SetText( "" )
@@ -278,14 +326,9 @@ function WARDROBE.EquipSlot.New( parent, left, top )
 			for _, any in pairs( status.bySlot ) do record = any; break end
 		end
 
-		local icon = record and ( WARDROBE.ItemIcon( record.candidate and record.candidate.item ) or tonumber( record.entry.icon ) )
+		if record == nil then return false end
 
-		if icon ~= nil and pcall( function() art:SetBackground( icon ) end ) then
-			art:SetVisible( true )
-			return true
-		end
-
-		return false
+		return ShowArt( WARDROBE.ItemImages( record.candidate and record.candidate.item ) or tonumber( record.entry.icon ) )
 
 	end
 
@@ -309,10 +352,7 @@ function WARDROBE.EquipSlot.New( parent, left, top )
 		-- the slot's current item has to come off first: show it with OFF; a click takes it off
 		if status.takeOff ~= nil then
 			Show( WARDROBE.Colors.takeOff, "OFF" )
-			local icon = WARDROBE.ItemIcon( status.takeOff.item )
-			if icon ~= nil and pcall( function() art:SetBackground( icon ) end ) then
-				art:SetVisible( true )
-			end
+			ShowArt( WARDROBE.ItemImages( status.takeOff.item ) )
 			badge:SetText( tostring( status.inBags ) )
 			self.takeOff = status.takeOff
 			return
@@ -322,21 +362,24 @@ function WARDROBE.EquipSlot.New( parent, left, top )
 
 		if next_ == nil then
 
-			-- all on: the green frame round the set's finish quickslot - its shortcut if it has one,
-			-- else an empty one to drop on, under the set's picture
+			-- all on: a green frame round the player's own shortcut if they dropped one, else round
+			-- the set's picture, which takes a drop through the frame
 			self.key = nil
 			Show( WARDROBE.Colors.worn, "" )
+			self.complete = true
 
 			local finish = status.finish
 
 			if finish ~= nil and LoadFinish( finish ) then
 				finishSlot:SetVisible( true )
+				-- an item: its icon over the quickslot, which cannot draw a worn one. Mouse-invisible,
+				-- so clicks and drops still reach the quickslot.
+				ShowArt( WARDROBE.FinishImages( finish ) )
 				return
 			end
 
 			if finishKey ~= nil then NewFinishSlot() end
 
-			finishSlot:SetVisible( true )
 			if not SetArt( status ) then mark:SetText( "OK" ) end
 			return
 
@@ -421,6 +464,7 @@ function WARDROBE.EquipSlot.New( parent, left, top )
 		finishSlot.ShortcutChanged = nil
 		finishSlot.MouseEnter = nil
 		finishSlot:SetVisible( false )
+		frame.DragDrop = nil
 		frame:SetVisible( false )
 		frame:SetParent( nil )
 	end

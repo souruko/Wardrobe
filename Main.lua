@@ -142,6 +142,11 @@ function WARDROBE.Normalise( raw )
 			-- what the button holds once the set is complete; the data stays text
 			if type( set.finish ) == "table" and tonumber( set.finish.type ) ~= nil and set.finish.data ~= nil then
 				clean.finish = { type = tonumber( set.finish.type ), data = tostring( set.finish.data ) }
+				local images = set.finish.images
+				if type( images ) == "table" and tonumber( images.icon ) ~= nil then
+					clean.finish.images = { background = tonumber( images.background ),
+						quality = tonumber( images.quality ), icon = tonumber( images.icon ) }
+				end
 			end
 
 			settings.sets[ #settings.sets + 1 ] = clean
@@ -389,6 +394,27 @@ local function Debug()
 	for i = 1, #WARDROBE.Settings.sets do
 		local status = state and state.statuses[i]
 		line( "  set " .. i .. " " .. WARDROBE.Settings.sets[i].name .. ": " .. WARDROBE.Summary( status ) )
+	end
+
+	-- the complete button of the selected set: what is stored, and what its quickslot holds
+	local set = WARDROBE.Settings.sets[ WARDROBE.Settings.selected ]
+	if set ~= nil then
+		local finish = set.finish
+		line( "  complete button stored: " .. ( finish and ( "type " .. tostring( finish.type ) .. ", data " .. tostring( finish.data ) ) or "none (picture)" ) )
+		local slot = WARDROBE.Button and WARDROBE.Button.slot
+		local quickslot = slot and slot.finishSlot
+		if quickslot ~= nil then
+			local x, y = quickslot:GetPosition()
+			local w, h = quickslot:GetSize()
+			local held = "nothing"
+			pcall( function()
+				local shortcut = quickslot:GetShortcut()
+				if shortcut ~= nil then held = "type " .. tostring( shortcut:GetType() ) .. ", data " .. tostring( shortcut:GetData() ) end
+			end )
+			line( "  complete quickslot: visible " .. tostring( quickslot:IsVisible() ) .. ", at " .. x .. "," .. y
+				.. " size " .. w .. "x" .. h .. ", holds " .. held
+				.. "; picture visible " .. tostring( slot.art:IsVisible() ) )
+		end
 	end
 
 end

@@ -164,8 +164,8 @@ end
 -- the complete button: what the equip button holds once the whole set is on
 ---------------------------------------------------------------------------------------------------
 -- The player's own choice (set.finish = { type, data }: anything dropped on the button then - an
--- item, a skill, an emote), else the set's main-hand piece when there is data for it, else nil (the
--- button then shows the main-hand art, with an empty quickslot to drop on).
+-- item, a skill, an emote), else nil: the button shows the set's picture. There is no default
+-- quickslot - one loaded with the main hand's link data drew a black square in game.
 ---------------------------------------------------------------------------------------------------
 
 function WARDROBE.Finish( set )
@@ -174,13 +174,36 @@ function WARDROBE.Finish( set )
 		return set.finish
 	end
 
-	local _, main = WARDROBE.FindEntry( set, 16 )
+	return nil
 
-	if main ~= nil then
-		local datas = WARDROBE.DataFor( main )
-		if #datas > 0 then
-			return { type = Turbine.UI.Lotro.ShortcutType.Item, data = datas[1] }
+end
+
+-- The images to draw over an item shortcut on the complete button ({ background, quality, icon },
+-- WARDROBE.ItemImages), or nil. Item data from a drag has
+-- no type ID ("0x<instance>,0x00000000"), so a quickslot finds the item only in the bags and draws a
+-- worn one as a black square - and on a complete set every piece is worn (confirmed in game). The
+-- images come from the drop, else from the item with that instance's linked name that is worn or
+-- carried now.
+function WARDROBE.FinishImages( finish )
+
+	if finish == nil or finish.type ~= Turbine.UI.Lotro.ShortcutType.Item then return nil end
+	if type( finish.images ) == "table" and finish.images.icon ~= nil then return finish.images end
+
+	local instance = WARDROBE.Instance( finish.data )
+	if instance == nil then return nil end
+
+	local name = nil
+	for linkedName, datas in pairs( WARDROBE.Settings.links or {} ) do
+		for i = 1, #datas do
+			if WARDROBE.Instance( datas[i] ) == instance then name = linkedName end
 		end
+	end
+
+	local snapshot = WARDROBE.State and WARDROBE.State.snapshot
+	if name == nil or snapshot == nil then return nil end
+
+	for _, candidate in ipairs( snapshot.pool ) do
+		if candidate.name == name then return WARDROBE.ItemImages( candidate.item ) end
 	end
 
 	return nil
@@ -202,8 +225,18 @@ function WARDROBE.SetFinish( shortcut )
 
 	set.finish = { type = kind, data = tostring( data ) }
 
+	-- an item's images, kept while it is at hand: its quickslot cannot draw it (WARDROBE.FinishImages)
+	if kind == Turbine.UI.Lotro.ShortcutType.Item then
+		local item = nil
+		pcall( function() item = shortcut:GetItem() end )
+		set.finish.images = WARDROBE.ItemImages( item )
+	end
+
 	WARDROBE.Save()
-	WARDROBE.Refresh( false )
+
+	-- not from inside the drop: a quickslot loaded while the game is still finishing the drag drew
+	-- a black square in game. Shortly after, once the drag is over.
+	WARDROBE.After( "finish", 0.1, function() WARDROBE.Refresh( false ) end )
 
 end
 

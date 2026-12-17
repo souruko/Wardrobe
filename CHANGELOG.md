@@ -24,10 +24,9 @@ how many pieces are still to go on. Right-click it, the piece goes on, and the b
 next one. The game only lets a plugin equip something through a real click, so a full change costs
 one click per piece. Rings, earrings and bracelets count as worn in either slot of their pair.
 
-Once the whole set is on, the button gets a green frame and becomes an ordinary quickslot for you to
-use. By default it holds the set's main weapon, if you have dragged that onto Wardrobe; otherwise it
-shows the weapon's picture. Drop anything onto it (an item, a skill or an emote) and that set keeps
-it. **Reset complete button** in the window puts the main weapon back.
+Once the whole set is on, the button gets a green frame and shows a picture of the set's main
+weapon. Drop anything onto it (an item, a skill or an emote) and it becomes an ordinary quickslot
+holding that, which the set keeps. **Reset complete button** in the window goes back to the picture.
 
 The right earring, right bracelet and right ring, the main hand and the ranged or class item slot are
 emptied before a new piece goes in. Otherwise a ring could land in the wrong slot, or a legendary
