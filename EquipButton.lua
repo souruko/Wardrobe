@@ -606,7 +606,20 @@ function WARDROBE.EquipButton.New()
 	handle:SetBackColor( Turbine.UI.Color( 0.9, 0.18, 0.15, 0.08 ) )
 	self.handle = handle
 
-	local title   = Line( handle, 6, 3, PANEL_W - 12, WARDROBE.Colors.text )
+	-- a button at the right of the title that opens the set window
+	local OPEN_W = 50
+	local openButton = Turbine.UI.Lotro.Button()
+	openButton:SetParent( handle )
+	openButton:SetSize( OPEN_W, 20 )
+	openButton:SetPosition( PANEL_W - OPEN_W - 2, 1 )
+	openButton:SetText( "Open" )
+	openButton.Click = function()
+		self:ClosePanel()
+		if WARDROBE.Window ~= nil then WARDROBE.Window:Show() end
+	end
+	self.openButton = openButton
+
+	local title   = Line( handle, 6, 3, PANEL_W - OPEN_W - 12, WARDROBE.Colors.text )
 	local summary = Line( panel, 6, LINE_H + 8, PANEL_W - 12, WARDROBE.Colors.text )
 	local active  = Line( panel, 6, 2 * LINE_H + 8, PANEL_W - 12, WARDROBE.Colors.dim )
 	local hint    = Line( panel, 6, 0, PANEL_W - 12, WARDROBE.Colors.dim )
@@ -684,7 +697,7 @@ function WARDROBE.EquipButton.New()
 			row:SetParent( panel )
 			row:SetPosition( 4, y )
 			row:SetSize( PANEL_W - 8, ROW_H - 2 )
-			row:SetBackColor( i == selected and WARDROBE.Colors.selected or Turbine.UI.Color( 0.6, 0.12, 0.12, 0.12 ) )
+			row:SetBackColor( i == selected and WARDROBE.Colors.selected or WARDROBE.Colors.rowBg )
 			row.MouseClick = function( sender, args )
 				if args ~= nil and args.Button ~= nil and args.Button ~= Turbine.UI.MouseButton.Left then return end
 				WARDROBE.Select( index )
@@ -718,7 +731,7 @@ function WARDROBE.EquipButton.New()
 		end
 
 		hint:SetTop( y + 2 )
-		hint:SetText( #sets > 0 and "Click a set to pick it. Drag the title to move." or "Click the title to make a set." )
+		hint:SetText( #sets > 0 and "Click a set to pick it. Drag the title to move." or "Click Open to make a set." )
 
 		panel:SetHeight( y + LINE_H + 6 )
 		PlacePanel()
@@ -850,6 +863,7 @@ function WARDROBE.EquipButton.New()
 		ClearRows()
 		self:ClosePanel()
 		handle.MouseDown, handle.MouseMove, handle.MouseUp = nil, nil, nil
+		openButton.Click = nil
 		self.slot.frame.MouseEnter = nil
 		self.slot.quickslot.MouseEnter = nil
 		self.slot.itemControl.MouseEnter = nil

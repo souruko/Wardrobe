@@ -129,6 +129,8 @@ local function NewControl( kind )
 	function c:GetEdges()              return self._edges end
 	function c:SetBackColorBlendMode() end
 	function c:SetBlendMode( v ) self._blend = v end
+	function c:SetEnabled( v ) self._enabled = v and true or false end
+	function c:IsEnabled() return self._enabled ~= false end
 	function c:SetWantsKeyEvents() end
 	function c:Focus() end
 	function c:Activate() end

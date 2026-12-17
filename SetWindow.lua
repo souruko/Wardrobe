@@ -228,10 +228,19 @@ function WARDROBE.SetWindow.New()
 		Changed()
 	end )
 
+	local HALF_W = math.floor( ( LEFT_W - 4 ) / 2 )
+	self.upButton = Button( window, "Move up", PAD, 0, HALF_W, function()
+		WARDROBE.MoveSet( WARDROBE.Settings.selected, -1 )
+	end )
+	self.downButton = Button( window, "Move down", PAD + LEFT_W - HALF_W, 0, HALF_W, function()
+		WARDROBE.MoveSet( WARDROBE.Settings.selected, 1 )
+	end )
+
 	local nameLabel = Text( window, "Name", PAD, 0, LEFT_W )
 
 	local nameBox = Turbine.UI.Lotro.TextBox()
 	nameBox:SetParent( window )
+	nameBox:SetPosition( PAD, 0 )
 	nameBox:SetSize( LEFT_W, 20 )
 	nameBox:SetFont( FONT )
 	nameBox:SetMultiline( false )
@@ -675,6 +684,7 @@ function WARDROBE.SetWindow.New()
 			local count = Track( Text( window, "", PAD + LEFT_W - 44, y, 44, ROW_H - 2 ) )
 			count:SetTextAlignment( Turbine.UI.ContentAlignment.MiddleRight )
 			count:SetBackColor( i == selected and WARDROBE.Colors.selected or nil )
+			count.MouseClick = row.MouseClick
 			count:SetForeColor( WARDROBE.IsBlocked( status ) and WARDROBE.SummaryColor( status ) or WARDROBE.Colors.dim )
 			count:SetText( status and ( status.worn .. "/" .. status.total .. " " ) or "" )
 
@@ -687,7 +697,17 @@ function WARDROBE.SetWindow.New()
 			y = y + ROW_H
 		end
 
-		y = y + 8
+		-- reorder: the selected set moves one place
+		y = y + 4
+		self.upButton:SetTop( y )
+		self.downButton:SetTop( y )
+		self.upButton:SetVisible( #sets > 1 )
+		self.downButton:SetVisible( #sets > 1 )
+		self.upButton:SetEnabled( selected > 1 )
+		self.downButton:SetEnabled( selected < #sets )
+		if #sets > 1 then y = y + 24 end
+
+		y = y + 4
 		self.newButton:SetTop( y );    y = y + 24
 		self.updateButton:SetTop( y ); y = y + 24
 		self.deleteButton:SetTop( y ); y = y + 24

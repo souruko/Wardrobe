@@ -253,6 +253,27 @@ function WARDROBE.Select( index )
 
 end
 
+-- moves set index by delta places (-1 up, 1 down), keeping it selected
+function WARDROBE.MoveSet( index, delta )
+
+	local sets = WARDROBE.Settings.sets
+	local target = index + delta
+
+	if sets[ index ] == nil or sets[ target ] == nil then return end
+
+	sets[ index ], sets[ target ] = sets[ target ], sets[ index ]
+
+	if WARDROBE.Settings.selected == index then
+		WARDROBE.Settings.selected = target
+	elseif WARDROBE.Settings.selected == target then
+		WARDROBE.Settings.selected = index
+	end
+
+	WARDROBE.Save()
+	WARDROBE.Refresh( false )
+
+end
+
 function WARDROBE.SetButtonVisible( visible )
 
 	WARDROBE.Settings.button.visible = visible and true or false

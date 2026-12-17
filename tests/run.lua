@@ -540,6 +540,35 @@ stub.Tick( 2 )
 check( "sword's first copy, untouched", WARDROBE.Button.slot.attempt, 0 )
 
 ---------------------------------------------------------------------------------------------------
+section( "reordering sets and the window layout" )
+---------------------------------------------------------------------------------------------------
+
+Boot( Save{ { name = "A", items = { Entry( HEAD, items.helm ) } }, { name = "B", items = { Entry( HEAD, items.helm ) } },
+	{ name = "C", items = { Entry( HEAD, items.helm ) } } } )
+WARDROBE.Window:Show()
+local win = WARDROBE.Window
+check( "name box lined up with the buttons", win.nameBox:GetLeft(), win.newButton:GetLeft() )
+check( "highlight is solid", WARDROBE.Colors.selected.A, 1 )
+
+WARDROBE.Select( 1 )
+check( "move buttons shown", win.upButton:IsVisible(), true )
+check( "first set cannot go up", win.upButton:IsEnabled(), false )
+win.downButton.Click()
+check( "moved down", WARDROBE.Settings.sets[2].name, "A" )
+check( "B now first", WARDROBE.Settings.sets[1].name, "B" )
+check( "still selected", WARDROBE.Settings.selected, 2 )
+check( "list redrawn", win.rows[2]:GetText(), " A" )
+win.downButton.Click()
+check( "to the bottom", WARDROBE.Settings.sets[3].name, "A" )
+check( "last set cannot go down", win.downButton:IsEnabled(), false )
+win.downButton.Click()
+check( "nothing past the end", WARDROBE.Settings.sets[3].name, "A" )
+win.upButton.Click()
+check( "and back up", WARDROBE.Settings.sets[2].name, "A" )
+check( "order saved", WARDROBE.Normalise( stub.store.character.wardrobeSettings ).sets[2].name, "A" )
+WARDROBE.Window.window:SetVisible( false )
+
+---------------------------------------------------------------------------------------------------
 section( "editing a set by hand" )
 ---------------------------------------------------------------------------------------------------
 
@@ -686,6 +715,17 @@ check( "no active text", WARDROBE.ActiveText(), "" )
 ---------------------------------------------------------------------------------------------------
 section( "the floating button" )
 ---------------------------------------------------------------------------------------------------
+
+-- the Open button in the panel's header opens the set window and closes the panel
+WARDROBE.Window.window:SetVisible( false )
+WARDROBE.Button:OpenPanel()
+check( "open button in the header", WARDROBE.Button.openButton:GetParent(), WARDROBE.Button.handle )
+WARDROBE.Button.openButton.Click()
+check( "window opened", WARDROBE.Window:IsVisible(), true )
+check( "panel closed", WARDROBE.Button.panel:IsVisible(), false )
+WARDROBE.Button.openButton.Click()
+check( "a second click keeps it open", WARDROBE.Window:IsVisible(), true )
+WARDROBE.Window.window:SetVisible( false )
 
 Boot( Save( { { name = "Raid", items = {} } }, { button = { left = 0.25, top = 0.5, visible = true } } ) )
 local x, y = WARDROBE.Button.window:GetPosition()

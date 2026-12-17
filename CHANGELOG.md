@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.0.1
+
+When a set is fully on, the equip button now shows a picture of the set's main weapon instead of a
+black square. Drop an item, skill or emote onto it to put that there instead, and each set keeps its
+own. An item you are wearing is drawn with its own icon, because the game cannot show a worn item on
+a quickslot by itself. **Reset complete button** in the window goes back to the picture.
+
+Item pictures on the button and in the window now look the way they do in your bags, instead of
+having their edges drawn wrong.
+
+The panel that opens when you hover the equip button has an **Open** button in its title bar, which
+opens the Wardrobe window.
+
+**Move up** and **Move down** under the set list change the order of your sets.
+
+The highlight on the selected set is solid again rather than see-through, and the name box lines up
+with the buttons above it.
+
 ## 0.0.0
 
 First release. Save the gear you are wearing as a named set, and put a set back on later without
@@ -24,9 +42,10 @@ how many pieces are still to go on. Right-click it, the piece goes on, and the b
 next one. The game only lets a plugin equip something through a real click, so a full change costs
 one click per piece. Rings, earrings and bracelets count as worn in either slot of their pair.
 
-Once the whole set is on, the button gets a green frame and shows a picture of the set's main
-weapon. Drop anything onto it (an item, a skill or an emote) and it becomes an ordinary quickslot
-holding that, which the set keeps. **Reset complete button** in the window goes back to the picture.
+Once the whole set is on, the button gets a green frame and becomes an ordinary quickslot for you to
+use. By default it holds the set's main weapon, if you have dragged that onto Wardrobe; otherwise it
+shows the weapon's picture. Drop anything onto it (an item, a skill or an emote) and that set keeps
+it. **Reset complete button** in the window puts the main weapon back.
 
 The right earring, right bracelet and right ring, the main hand and the ranged or class item slot are
 emptied before a new piece goes in. Otherwise a ring could land in the wrong slot, or a legendary

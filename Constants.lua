@@ -7,7 +7,7 @@
 
 WARDROBE = {}
 
-WARDROBE.Version = "0.0.0"
+WARDROBE.Version = "0.0.1"
 
 WARDROBE.LocalPlayer = Turbine.Gameplay.LocalPlayer:GetInstance()
 
@@ -94,7 +94,10 @@ WARDROBE.Colors = {
 	link    = Turbine.UI.Color( 1, 0.95, 0.50, 0.10 ),   -- a same-named piece that needs dragging on
 	none    = Turbine.UI.Color( 1, 0.22, 0.22, 0.22 ),
 	iconBg  = Turbine.UI.Color( 1, 0.05, 0.05, 0.05 ),
-	selected = Turbine.UI.Color( 0.5, 0.85, 0.65, 0.15 ),
+	-- solid: a part-transparent back colour replaces what is behind it instead of blending, so
+	-- the highlight showed the world through the window
+	selected = Turbine.UI.Color( 1, 0.47, 0.36, 0.10 ),
+	rowBg    = Turbine.UI.Color( 1, 0.12, 0.12, 0.12 ),
 	dim     = Turbine.UI.Color( 1, 0.65, 0.65, 0.65 ),
 	text    = Turbine.UI.Color( 1, 0.95, 0.92, 0.80 ),
 }
