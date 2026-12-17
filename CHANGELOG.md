@@ -1,0 +1,54 @@
+# Changelog
+
+## 0.0.0
+
+First release. Save the gear you are wearing as a named set, and put a set back on later without
+hunting through your bags for each piece.
+
+Open the window with `/wardrobe` or from the plugin manager. **New from worn gear** saves
+everything you have on as a set; **Update from worn gear** overwrites the selected set with what you
+wear now, and **Delete set** removes it. Both of those ask for a second click, so a stray click cannot
+throw a set away. Click a set's name in the list to select it, and type in the name box to rename it.
+
+Each set is laid out like your character window, with jewellery down the left, armour down the
+right, and weapons and tools along the bottom. Each slot is coloured by where that piece is right now:
+green if you are wearing it, yellow if it is in your bags, red if it is not on you at all, and grey
+for slots that are not part of the set. To change a set by hand, drag an item from your bags or
+character panel onto a slot. Right-click a slot to take it out of the set, so the set leaves that
+slot alone. Hover a slot to see its piece, where it is and what to do about it in the middle of the
+window, where your character's portrait would be.
+
+To put a set back on, right-click the equip button, just as you would right-click an item in your
+bags. It always holds the next piece that is in your bags, with a red number in its corner counting
+how many pieces are still to go on. Right-click it, the piece goes on, and the button moves to the
+next one. The game only lets a plugin equip something through a real click, so a full change costs
+one click per piece. Rings, earrings and bracelets count as worn in either slot of their pair.
+
+Once the whole set is on, the button gets a green frame and becomes an ordinary quickslot for you to
+use. By default it holds the set's main weapon, if you have dragged that onto Wardrobe; otherwise it
+shows the weapon's picture. Drop anything onto it (an item, a skill or an emote) and that set keeps
+it. **Reset complete button** in the window puts the main weapon back.
+
+The right earring, right bracelet and right ring, the main hand and the ranged or class item slot are
+emptied before a new piece goes in. Otherwise a ring could land in the wrong slot, or a legendary
+item could be refused. When that is needed, the button first shows the piece that has to come off,
+in blue with **OFF**. Click it and the piece goes into your bags, then the button offers the new one.
+Nothing comes off unless you click.
+
+Two pieces with the same name, like a pair of equal earrings, still go on the same way, but
+Wardrobe cannot tell them apart in your bags, and the button can stick after the first one. If it
+does, move the mouse off the button for a moment. Such slots have an orange corner, and the button
+has an orange frame while it holds one. The panel that opens when you hover the button warns about
+them too, under the list of sets, and marks that set's row with an orange **!**. Dragging each copy onto
+its own slot once makes them go on cleanly, and the warnings go away.
+
+If any piece is not in your bags (left in the vault, in the mail, or sold), the set is blocked.
+Nothing is equipped, the button shows in red how many pieces are missing, and the window lists
+exactly which ones. Fetch them and the button picks up straight away.
+
+The equip button also sits on screen on its own, with the selected set's name above it. The name is
+green once the whole set is on and grey while anything is left to do. Hover the button or its name
+and a small panel opens beside it with the selected set's name, how much of it is left to put on,
+and which of your sets you are wearing most of. Below that is a row for each of your sets, and
+clicking one makes it the selected set. Drag the panel's title to move the button, and click the
+title to open the window. `/wardrobe button` hides the button.

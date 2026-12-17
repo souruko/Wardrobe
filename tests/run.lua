@@ -1,0 +1,759 @@
+--=================================================================================================
+--= Wardrobe offline suite. Runs the real source against tests/turbine_stub.lua under lua5.1.
+--=
+--=   cd Wardrobe && lua5.1 tests/run.lua [euro]
+--=================================================================================================
+
+local euro = arg[1] == "euro"
+local stub = dofile( "tests/turbine_stub.lua" )
+
+local passed, failed = 0, 0
+
+local function check( name, got, want )
+	if got == want then
+		passed = passed + 1
+	else
+		failed = failed + 1
+		print( "FAIL  " .. name .. ": got " .. tostring( got ) .. ", want " .. tostring( want ) )
+	end
+end
+
+local function section( name ) print( "-- " .. name ) end
+
+-- equipment indices
+local HEAD, CHEST, RING1, RING2, MAIN = 1, 2, 11, 12, 16
+
+-- item data strings, the shape a drag hands out
+local HELM   = "0x0345000259000001,0x70000001"
+local ARMOUR = "0x0345000259000002,0x70000002"
+local RINGA  = "0x0345000259000003,0x70000003"
+local RINGB  = "0x0345000259000004,0x70000004"
+local RINGA2 = "0x0345000259000005,0x70000003"   -- a second copy of ring A
+local SWORD  = "0x0345000259000006,0x70000006"
+local AXE    = "0x0345000259000007,0x70000007"
+
+local items = {
+	helm   = stub.NewItem( "Helm", HELM, 201 ),
+	armour = stub.NewItem( "Armour", ARMOUR, 202 ),
+	ringA  = stub.NewItem( "Ring A", RINGA, 203 ),
+	ringB  = stub.NewItem( "Ring B", RINGB, 204 ),
+	ringA2 = stub.NewItem( "Ring A", RINGA2, 203 ),
+	sword  = stub.NewItem( "Sword", SWORD, 205 ),
+	axe    = stub.NewItem( "Axe", AXE, 206 ),
+	ear    = stub.NewItem( "Earring", "0x0345000259000008,0x70000008", 207 ),
+	ear2   = stub.NewItem( "Earring", "0x0345000259000009,0x70000008", 207 ),
+}
+
+local equipment, backpack
+
+local function Boot( saved, options )
+
+	options = options or {}
+
+	stub.store = {}
+	stub.lines = {}
+	stub.menu = nil
+	stub.shortcutFromItem = options.fromItem ~= false
+	stub.itemsByData = {}
+
+	for _, item in pairs( items ) do stub.itemsByData[ item._data ] = item end
+
+	local player = stub.NewActor{ kind = "player", name = "Tester" }
+	equipment = stub.NewEquipment()
+	backpack = stub.NewBackpack( 30 )
+	backpack.equipment = equipment
+	function player:GetEquipment() return equipment end
+	function player:GetBackpack() return backpack end
+
+	for index, item in pairs( options.worn or {} ) do equipment.items[ index ] = item end
+	for index, item in pairs( options.bags or {} ) do backpack.items[ index ] = item end
+
+	stub.Install( player, { euro = euro } )
+
+	if saved ~= nil then
+		stub.store.character = { wardrobeSettings = saved }
+	end
+
+	WARDROBE = nil
+	local ok, err = pcall( import, "Wardrobe.Main" )
+	if not ok then error( "Main failed to load: " .. tostring( err ), 0 ) end
+
+end
+
+local function Entry( slot, item, noData )
+	return { slot = slot, name = item._name, data = noData and "" or item._data, icon = item._icon }
+end
+
+local function Save( sets, extra )
+	local data = { version = 1, selected = 1, sets = sets }
+	for k, v in pairs( extra or {} ) do data[k] = v end
+	if euro then data = WARDROBE.ConvertToEuro( data ) end
+	return data
+end
+
+-- the timers run on game time; this lets the debounced rescan fire
+local function Settle()
+	stub.Tick( 0.5 )
+end
+
+local function StatusOf( i )
+	return WARDROBE.State.statuses[ i or 1 ]
+end
+
+-- what the button holds: the quickslot's item when it is a linked piece, else the ItemControl's
+local function ButtonItem( view )
+	if view.slot.quickslot:IsVisible() then
+		local shortcut = view.slot.quickslot:GetShortcut()
+		return shortcut and shortcut:GetItem() or nil
+	end
+	if view.slot.itemControl:IsVisible() then
+		return view.slot.itemControl:GetItem()
+	end
+	return nil
+end
+
+-- what a real click on the equip button does: the item leaves the bags and goes on
+local function Click( view, slot )
+	local item = ButtonItem( view )
+	if item == nil then return nil end
+	local from = backpack:IndexOf( item )
+	local old = equipment.items[ slot ]
+	backpack:Take( from )
+	equipment:Equip( slot, item )
+	if old ~= nil then backpack:Put( from, old ) end
+	Settle()
+	return item
+end
+
+---------------------------------------------------------------------------------------------------
+section( "load with no savefile" )
+---------------------------------------------------------------------------------------------------
+
+Boot( nil )
+check( "no sets", #WARDROBE.Settings.sets, 0 )
+check( "button visible by default", WARDROBE.Button.window:IsVisible(), true )
+check( "window hidden", WARDROBE.Window:IsVisible(), false )
+check( "command registered", stub.command ~= nil, true )
+check( "options panel", plugin.GetOptionsPanel() ~= nil, true )
+check( "button says no sets", WARDROBE.Button.slot.mark:GetText(), "-" )
+
+---------------------------------------------------------------------------------------------------
+section( "identity" )
+---------------------------------------------------------------------------------------------------
+
+check( "instance parsed", WARDROBE.Instance( HELM ), "0345000259000001" )
+check( "zero instance is nothing", WARDROBE.Instance( "0x0000000000000000,0x700713ED" ), nil )
+check( "garbage is nothing", WARDROBE.Instance( "hello" ), nil )
+
+local dropped = WARDROBE.EntryFromShortcut( HEAD, stub.NewShortcut( 2, HELM ) )
+check( "drop entry slot", dropped.slot, HEAD )
+check( "drop entry name", dropped.name, "Helm" )
+check( "drop entry icon", dropped.icon, 201 )
+
+local skill, reason = WARDROBE.EntryFromShortcut( HEAD, stub.NewShortcut( 6, "0x7006D100" ) )
+check( "skill refused", skill, nil )
+check( "skill reason", reason, "only items can go in a set" )
+
+---------------------------------------------------------------------------------------------------
+section( "capture from worn gear" )
+---------------------------------------------------------------------------------------------------
+
+Boot( nil, { worn = { [HEAD] = items.helm, [CHEST] = items.armour, [RING1] = items.ringA } } )
+WARDROBE.Window:Show()
+WARDROBE.Window.newButton.Click()
+
+local set = WARDROBE.Settings.sets[1]
+check( "set made", set ~= nil, true )
+check( "set named", set.name, "Set 1" )
+check( "three items", #set.items, 3 )
+check( "head captured", select( 2, WARDROBE.FindEntry( set, HEAD ) ).data, HELM )
+check( "selected", WARDROBE.Settings.selected, 1 )
+check( "complete", WARDROBE.IsComplete( StatusOf() ), true )
+check( "complete: no word on the button", WARDROBE.Button.slot.mark:GetText(), "" )
+check( "complete: the set's picture (chest, no main hand)", WARDROBE.Button.slot.art:GetBackground(), 202 )
+check( "picture shown", WARDROBE.Button.slot.art:IsVisible(), true )
+check( "over an empty quickslot to drop on", WARDROBE.Button.slot.finishSlot:IsVisible(), true )
+check( "which holds nothing", WARDROBE.Button.slot.finishSlot:GetShortcut(), nil )
+check( "picture drawn above it", WARDROBE.Button.slot.art:GetZOrder() > WARDROBE.Button.slot.finishSlot:GetZOrder(), true )
+check( "saved", stub.store.character.wardrobeSettings ~= nil, true )
+check( "active set", WARDROBE.State.active, 1 )
+check( "window title names it", WARDROBE.Window.window:GetText(), "Wardrobe - wearing: Set 1 (3/3)" )
+
+WARDROBE.Window.newButton.Click()
+check( "second set gets the next name", WARDROBE.Settings.sets[2].name, "Set 2" )
+
+-- a client that will not describe undragged items still captures, by name
+Boot( nil, { fromItem = false, worn = { [HEAD] = items.helm } } )
+WARDROBE.Window.newButton.Click()
+check( "captured without data", WARDROBE.Settings.sets[1].items[1].data, "" )
+check( "and still counts as worn", WARDROBE.IsComplete( StatusOf() ), true )
+
+---------------------------------------------------------------------------------------------------
+section( "status: worn, in bags, missing" )
+---------------------------------------------------------------------------------------------------
+
+Boot( Save{ { name = "Raid", items = { Entry( HEAD, items.helm ), Entry( CHEST, items.armour ), Entry( MAIN, items.sword ) } } },
+	{ worn = { [HEAD] = items.helm }, bags = { [3] = items.armour } } )
+
+local status = StatusOf()
+check( "worn count", status.worn, 1 )
+check( "bags count", status.inBags, 1 )
+check( "missing count", status.missing, 1 )
+check( "head worn", status.bySlot[ HEAD ].state, "worn" )
+check( "chest in bags", status.bySlot[ CHEST ].state, "inBags" )
+check( "sword missing", status.bySlot[ MAIN ].state, "missing" )
+check( "missing list", status.missingList[1].name, "Sword" )
+
+---------------------------------------------------------------------------------------------------
+section( "blocked while anything is missing" )
+---------------------------------------------------------------------------------------------------
+
+check( "blocked", WARDROBE.IsBlocked( status ), true )
+check( "button hidden", WARDROBE.Button.slot.quickslot:IsVisible(), false )
+check( "button face shows the missing count", WARDROBE.Button.slot.mark:GetText(), "1" )
+check( "count in bright red", WARDROBE.Button.slot.mark:GetForeColor(), WARDROBE.Colors.count )
+check( "no corner count while blocked", WARDROBE.Button.slot.badge:GetText(), "" )
+check( "name above the button", WARDROBE.Button.nameLabel:GetText(), "Raid" )
+check( "name grey while incomplete", WARDROBE.Button.nameLabel:GetForeColor(), WARDROBE.Colors.dim )
+local _, buttonTop = WARDROBE.Button.slot.frame:GetPosition()
+check( "button sits under the name", buttonTop > 0, true )
+
+WARDROBE.Window:Show()
+check( "window button hidden too", WARDROBE.Window.slot.quickslot:IsVisible(), false )
+
+-- fetch the sword into the bags: the block lifts and the first piece is offered
+backpack:Put( 7, items.sword )
+Settle()
+check( "unblocked", WARDROBE.IsBlocked( StatusOf() ), false )
+check( "count gone once nothing is missing", WARDROBE.Button.slot.mark:GetText(), "" )
+check( "name still grey", WARDROBE.Button.nameLabel:GetForeColor(), WARDROBE.Colors.dim )
+check( "button offers the chest first (paperdoll order)", ButtonItem( WARDROBE.Button ), items.armour )
+check( "corner counts the pieces still to put on", WARDROBE.Button.slot.badge:GetText(), "2" )
+check( "corner count in red", WARDROBE.Button.slot.badge:GetForeColor(), WARDROBE.Colors.count )
+check( "no picture while equipping", WARDROBE.Button.slot.art:IsVisible(), false )
+check( "window offers the same", ButtonItem( WARDROBE.Window ), items.armour )
+
+---------------------------------------------------------------------------------------------------
+section( "rotation: each click equips the next piece" )
+---------------------------------------------------------------------------------------------------
+
+check( "click 1 equips the chest", Click( WARDROBE.Button, CHEST ), items.armour )
+check( "then the sword", ButtonItem( WARDROBE.Button ), items.sword )
+check( "corner counts down", WARDROBE.Button.slot.badge:GetText(), "1" )
+check( "click 2 equips the sword", Click( WARDROBE.Button, MAIN ), items.sword )
+check( "complete", WARDROBE.IsComplete( StatusOf() ), true )
+check( "corner count gone", WARDROBE.Button.slot.badge:GetText(), "" )
+-- the sword was dragged on (it has data), so the complete button is a real quickslot of it
+check( "complete button holds the main hand", WARDROBE.Button.slot.finishSlot:GetShortcut():GetItem(), items.sword )
+check( "complete button shown", WARDROBE.Button.slot.finishSlot:IsVisible(), true )
+check( "no picture over a loaded one", WARDROBE.Button.slot.art:IsVisible(), false )
+
+-- the player drops something else on it: that set keeps it
+WARDROBE.Button.slot.finishSlot:SetShortcut( stub.NewShortcut( 6, "0x7000ABCD" ) )
+WARDROBE.Button.slot.finishSlot.ShortcutChanged()
+check( "dropped shortcut kept", WARDROBE.Settings.sets[1].finish.data, "0x7000ABCD" )
+check( "of its type", WARDROBE.Settings.sets[1].finish.type, 6 )
+check( "and shown", WARDROBE.Button.slot.finishSlot:GetShortcut():GetData(), "0x7000ABCD" )
+check( "saved", WARDROBE.Normalise( stub.store.character.wardrobeSettings ).sets[1].finish.data, "0x7000ABCD" )
+
+-- reset in the window goes back to the main hand
+WARDROBE.Window:Show()
+check( "reset offered", WARDROBE.Window.finishButton:IsVisible(), true )
+WARDROBE.Window.finishButton.Click()
+check( "reset", WARDROBE.Settings.sets[1].finish, nil )
+check( "back to the main hand", WARDROBE.Button.slot.finishSlot:GetShortcut():GetItem(), items.sword )
+check( "reset hidden again", WARDROBE.Window.finishButton:IsVisible(), false )
+check( "nothing left to click", ButtonItem( WARDROBE.Button ), nil )
+check( "complete: name green", WARDROBE.Button.nameLabel:GetForeColor(), WARDROBE.Colors.worn )
+check( "name still shown", WARDROBE.Button.nameLabel:GetText(), "Raid" )
+
+-- the piece on the button comes off it the moment it is equipped, before the re-read
+Boot( Save{ { name = "Raid", items = { Entry( CHEST, items.armour ), Entry( MAIN, items.sword ) } } },
+	{ bags = { [1] = items.armour, [2] = items.sword } } )
+check( "armour offered", ButtonItem( WARDROBE.Button ), items.armour )
+backpack.items[1] = nil
+equipment:Equip( CHEST, items.armour )
+check( "hidden at once", WARDROBE.Button.slot.quickslot:IsVisible(), false )
+Settle()
+check( "sword after the re-read", ButtonItem( WARDROBE.Button ), items.sword )
+
+-- the same item is not reloaded on every refresh
+local before = stub.Counted( WARDROBE.Button.slot.quickslot, "SetShortcut" )
+WARDROBE.Refresh( true )
+WARDROBE.Refresh( true )
+check( "no reload while unchanged", stub.Counted( WARDROBE.Button.slot.quickslot, "SetShortcut" ), before )
+
+-- a drop on the button is put back
+WARDROBE.Button.slot.quickslot:SetShortcut( stub.NewShortcut( 2, HELM ) )
+WARDROBE.Button.slot.quickslot.ShortcutChanged()
+check( "drop reverted", ButtonItem( WARDROBE.Button ), items.sword )
+check( "and the dropped item linked", WARDROBE.Settings.links[ "Helm" ][1], HELM )
+
+---------------------------------------------------------------------------------------------------
+section( "paired slots and identical copies" )
+---------------------------------------------------------------------------------------------------
+
+-- rings worn the other way round still count
+Boot( Save{ { name = "Rings", items = { Entry( RING1, items.ringA ), Entry( RING2, items.ringB ) } } },
+	{ worn = { [RING1] = items.ringB, [RING2] = items.ringA } } )
+check( "swapped rings complete", WARDROBE.IsComplete( StatusOf() ), true )
+
+-- a second copy of ring A is a different item: wearing it does not count, the real one is offered
+Boot( Save{ { name = "Rings", items = { Entry( RING1, items.ringA ) } } },
+	{ worn = { [RING1] = items.ringA2 }, bags = { [4] = items.ringA } } )
+check( "other copy is not worn", StatusOf().worn, 0 )
+check( "the real one is offered", ButtonItem( WARDROBE.Button ), items.ringA )
+
+-- and with the real one gone it is missing, not stood in for by the copy
+backpack:Take( 4 )
+Settle()
+check( "copy does not stand in", WARDROBE.IsBlocked( StatusOf() ), true )
+
+-- no data for it at all: not blocked - the live bag item goes on the game's item button
+Boot( Save{ { name = "Rings", items = { Entry( RING1, items.ringA, true ), Entry( RING2, items.ringB, true ) } } },
+	{ worn = { [RING1] = items.ringA }, bags = { [2] = items.ringB } } )
+check( "not blocked without data", WARDROBE.IsBlocked( StatusOf() ), false )
+check( "offered as the live bag item", WARDROBE.Button.slot.itemControl:GetItem(), items.ringB )
+check( "on the item button", WARDROBE.Button.slot.itemControl:IsVisible(), true )
+check( "not on the quickslot", WARDROBE.Button.slot.quickslot:IsVisible(), false )
+check( "corner count", WARDROBE.Button.slot.badge:GetText(), "1" )
+check( "equipped from it", Click( WARDROBE.Button, RING2 ), items.ringB )
+check( "complete", WARDROBE.IsComplete( StatusOf() ), true )
+check( "item button cleared", WARDROBE.Button.slot.itemControl:IsVisible(), false )
+
+-- once the piece is linked (dropped on Wardrobe) it goes on the quickslot instead
+Boot( Save{ { name = "Rings", items = { Entry( RING1, items.ringA, true ), Entry( RING2, items.ringB, true ) } } },
+	{ worn = { [RING1] = items.ringA }, bags = { [2] = items.ringB } } )
+WARDROBE.Link( "Ring B", RINGB )
+WARDROBE.Refresh( false )
+check( "linked piece on the quickslot", WARDROBE.Button.slot.quickslot:IsVisible(), true )
+check( "item button hidden", WARDROBE.Button.slot.itemControl:IsVisible(), false )
+check( "the bag copy is offered", ButtonItem( WARDROBE.Button ), items.ringB )
+check( "quickslot takes a right-click too", WARDROBE.Button.slot.quickslot._rightClick, true )
+
+---------------------------------------------------------------------------------------------------
+section( "right-hand pieces and legendaries come off first" )
+---------------------------------------------------------------------------------------------------
+
+-- ring 2 holds a ring that is not the set's: it has to come off before ring B goes on
+Boot( Save{ { name = "Rings", items = { Entry( RING1, items.ringA ), Entry( RING2, items.ringB ) } } },
+	{ worn = { [RING1] = items.ringA, [RING2] = items.ringA2 }, bags = { [1] = items.ringB } } )
+local step = StatusOf().takeOff
+check( "take-off step", step ~= nil and step.slot, RING2 )
+check( "of the foreign ring", step and step.item, items.ringA2 )
+check( "button shows OFF", WARDROBE.Button.slot.mark:GetText(), "OFF" )
+check( "in blue", WARDROBE.Button.slot.frame:GetBackColor(), WARDROBE.Colors.takeOff )
+check( "with the ring's picture", WARDROBE.Button.slot.art:GetBackground(), 203 )
+check( "no quickslot during the step", WARDROBE.Button.slot.quickslot:IsVisible(), false )
+
+-- nothing happens by itself: only a click takes it off
+check( "nothing taken off unasked", backpack.drops, nil )
+WARDROBE.Button.slot.frame.MouseClick( nil, { Button = Turbine.UI.MouseButton.Left } )
+check( "one drop", backpack.drops, 1 )
+check( "ring 2 emptied", equipment.items[ RING2 ], nil )
+check( "into the first free bag slot", backpack.items[2], items.ringA2 )
+check( "pending until the re-read", WARDROBE.Button.slot.mark:GetText(), "..." )
+WARDROBE.Button.slot.frame.MouseClick( nil, { Button = Turbine.UI.MouseButton.Left } )
+check( "a second click sends nothing more", backpack.drops, 1 )
+Settle()
+check( "then ring B is offered", ButtonItem( WARDROBE.Button ), items.ringB )
+check( "and ring B goes into the freed slot", Click( WARDROBE.Button, RING2 ), items.ringB )
+check( "complete", WARDROBE.IsComplete( StatusOf() ), true )
+
+-- a set piece in the slot is not taken off (rings worn the other way round)
+Boot( Save{ { name = "Rings", items = { Entry( RING1, items.ringA ), Entry( RING2, items.ringB ), Entry( MAIN, items.sword ) } } },
+	{ worn = { [RING1] = items.ringB, [RING2] = items.ringA }, bags = { [1] = items.sword } } )
+check( "own pieces stay on", StatusOf().takeOff, nil )
+
+-- the main hand (a legendary weapon) is emptied first too
+Boot( Save{ { name = "Raid", items = { Entry( MAIN, items.sword ) } } },
+	{ worn = { [MAIN] = items.axe }, bags = { [1] = items.sword } } )
+check( "main hand comes off first", StatusOf().takeOff and StatusOf().takeOff.slot, MAIN )
+
+-- the left ring is not in the list: the game puts a new ring there anyway
+Boot( Save{ { name = "Ring", items = { Entry( RING1, items.ringA ) } } },
+	{ worn = { [RING1] = items.ringB }, bags = { [1] = items.ringA } } )
+check( "ring 1 is just replaced", StatusOf().takeOff, nil )
+check( "offered at once", ButtonItem( WARDROBE.Button ), items.ringA )
+
+-- full bags: the take-off says so and does nothing
+Boot( Save{ { name = "Raid", items = { Entry( MAIN, items.sword ) } } },
+	{ worn = { [MAIN] = items.axe }, bags = { [1] = items.sword } } )
+for i = 2, 30 do backpack.items[i] = items.helm end
+WARDROBE.Button.slot.frame.MouseClick( nil, { Button = Turbine.UI.MouseButton.Left } )
+check( "nothing dropped into full bags", backpack.drops, nil )
+check( "told why", string.find( stub.lines[ #stub.lines ], "bags are full", 1, true ) ~= nil, true )
+
+---------------------------------------------------------------------------------------------------
+section( "pieces that share a name need their own copy dragged on" )
+---------------------------------------------------------------------------------------------------
+
+-- captured without data, so only names tell them apart: each needs its own copy dragged on
+Boot( Save{ { name = "Ears", items = { Entry( 13, items.ear, true ), Entry( 14, items.ear2, true ), Entry( HEAD, items.helm, true ) } } },
+	{ bags = { [3] = items.ear, [4] = items.ear2, [5] = items.helm } } )
+check( "both flagged", StatusOf().needsLink, 2 )
+check( "not blocked", WARDROBE.IsBlocked( StatusOf() ), false )
+
+-- still offered as before (left column first), only with an orange warning frame
+check( "earring offered anyway", ButtonItem( WARDROBE.Button ), items.ear )
+check( "warning frame", WARDROBE.Button.slot.frame:GetBackColor(), WARDROBE.Colors.link )
+check( "corner counts all three", WARDROBE.Button.slot.badge:GetText(), "3" )
+check( "summary as usual", WARDROBE.Summary( StatusOf() ), "3 pieces to equip" )
+Click( WARDROBE.Button, 13 )
+check( "second earring offered", ButtonItem( WARDROBE.Button ), items.ear2 )
+Click( WARDROBE.Button, 14 )
+check( "then the helm, no warning", ButtonItem( WARDROBE.Button ), items.helm )
+check( "yellow frame", WARDROBE.Button.slot.frame:GetBackColor(), WARDROBE.Colors.inBags )
+
+-- back to the start for the window part
+Boot( Save{ { name = "Ears", items = { Entry( 13, items.ear, true ), Entry( 14, items.ear2, true ), Entry( HEAD, items.helm, true ) } } },
+	{ bags = { [3] = items.ear, [4] = items.ear2 }, worn = { [HEAD] = items.helm } } )
+
+WARDROBE.Window:Show()
+local function EarCell( slot )
+	for c = 1, #WARDROBE.Window.cells do
+		if WARDROBE.Window.cells[c].slot == slot then return WARDROBE.Window.cells[c] end
+	end
+end
+local function DropOn( slot, item )
+	EarCell( slot ).box.DragDrop( nil, { DragDropInfo = {
+		GetShortcut = function() return stub.NewShortcut( 2, item._data ) end,
+		SetSuccessful = function() end,
+	} } )
+end
+check( "orange corner on earring 1", EarCell( 13 ).marker:IsVisible(), true )
+check( "and earring 2", EarCell( 14 ).marker:IsVisible(), true )
+check( "not on the helm", EarCell( HEAD ).marker:IsVisible(), false )
+
+-- the hover panel warns too, naming the slots, and marks the set's row
+WARDROBE.Button:OpenPanel()
+check( "panel warning shown", WARDROBE.Button.warning:IsVisible(), true )
+check( "short", WARDROBE.Button.warning:GetText(), "! 2 duplicates not linked" )
+check( "below the set rows", select( 2, WARDROBE.Button.warning:GetPosition() ) > select( 2, WARDROBE.Button.rows[1].row:GetPosition() ), true )
+check( "row marked", string.sub( WARDROBE.Button.rows[1].count:GetText(), 1, 2 ), "! " )
+WARDROBE.Button:ClosePanel()
+
+-- one dragged on is not enough while the other still has no copy of its own... but it is its own
+DropOn( 13, items.ear )
+check( "earring 1 told apart now", EarCell( 13 ).marker:IsVisible(), false )
+check( "earring 2 still needs it", EarCell( 14 ).marker:IsVisible(), true )
+check( "earring 1 offered on the quickslot", ButtonItem( WARDROBE.Button ), items.ear )
+
+DropOn( 14, items.ear2 )
+check( "no corners left", EarCell( 14 ).marker:IsVisible(), false )
+WARDROBE.Button:OpenPanel()
+check( "panel warning gone once both are linked", WARDROBE.Button.warning:IsVisible(), false )
+WARDROBE.Button:ClosePanel()
+
+-- each slot now picks its own copy, even with the bags lagging behind
+equipment:Equip( 13, items.ear )
+Settle()
+check( "the second copy is offered", ButtonItem( WARDROBE.Button ), items.ear2 )
+backpack.items[4] = nil
+equipment:Equip( 14, items.ear2 )
+Settle()
+check( "complete", WARDROBE.IsComplete( StatusOf() ), true )
+backpack.items[3] = nil
+stub.Tick( 4 )
+check( "hold released", next( WARDROBE.Consumed ), nil )
+check( "still complete after the re-read", WARDROBE.IsComplete( StatusOf() ), true )
+
+-- the same copy dropped on both slots does not tell them apart
+Boot( Save{ { name = "Ears", items = { Entry( 13, items.ear ), { slot = 14, name = "Earring", data = items.ear._data } } } } )
+check( "same data on both: still needs a drag", WARDROBE.NeedsLink( WARDROBE.Settings.sets[1], WARDROBE.Settings.sets[1].items[2] ), true )
+
+-- a different item landing in the consumed slot (the earring that was taken off) is not hidden
+Boot( Save{ { name = "Ears", items = { Entry( 13, items.ear, true ) } } },
+	{ worn = { [13] = items.helm }, bags = { [3] = items.ear } } )
+equipment:Equip( 13, items.ear )
+backpack.items[3] = items.helm
+Settle()
+local helmSeen = false
+for _, candidate in ipairs( WARDROBE.State.snapshot.pool ) do
+	if candidate.item == items.helm and candidate.where == "bags" then helmSeen = true end
+end
+check( "other item in the slot still read", helmSeen, true )
+
+---------------------------------------------------------------------------------------------------
+section( "several linked copies are tried in turn" )
+---------------------------------------------------------------------------------------------------
+
+-- the entry was captured without data; both copies of Ring A were linked, the newest first
+Boot( Save( { { name = "Ring", items = { Entry( RING1, items.ringA, true ) } } },
+	{ links = { [ "Ring A" ] = { RINGA2, RINGA } } } ), { bags = { [5] = items.ringA } } )
+check( "newest link loaded first", ButtonItem( WARDROBE.Button ), items.ringA2 )
+
+-- clicking it put nothing on (that copy is gone): after a moment the other copy is loaded
+WARDROBE.Button.slot.quickslot.MouseClick()
+stub.Tick( 1 )
+check( "still the first copy", ButtonItem( WARDROBE.Button ), items.ringA2 )
+stub.Tick( 1 )
+check( "then the other copy", ButtonItem( WARDROBE.Button ), items.ringA )
+
+-- a click that did equip does not move on to the next copy
+Boot( Save( { { name = "Raid", items = { Entry( CHEST, items.armour ), Entry( MAIN, items.sword ) } } } ),
+	{ bags = { [1] = items.armour, [2] = items.sword } } )
+WARDROBE.Button.slot.quickslot.MouseClick()
+check( "click equips", Click( WARDROBE.Button, CHEST ), items.armour )
+stub.Tick( 2 )
+check( "sword's first copy, untouched", WARDROBE.Button.slot.attempt, 0 )
+
+---------------------------------------------------------------------------------------------------
+section( "editing a set by hand" )
+---------------------------------------------------------------------------------------------------
+
+Boot( Save{ { name = "Raid", items = { Entry( HEAD, items.helm ) } } }, { worn = { [HEAD] = items.helm } } )
+WARDROBE.Window:Show()
+
+local function Cell( slot )
+	for c = 1, #WARDROBE.Window.cells do
+		if WARDROBE.Window.cells[c].slot == slot then return WARDROBE.Window.cells[c] end
+	end
+end
+
+local successful = nil
+local function DropArgs( data )
+	return { DragDropInfo = {
+		GetShortcut = function() return stub.NewShortcut( 2, data ) end,
+		SetSuccessful = function( _, value ) successful = value end,
+	} }
+end
+
+Cell( MAIN ).box.DragDrop( nil, DropArgs( SWORD ) )
+set = WARDROBE.Settings.sets[1]
+check( "sword added", select( 2, WARDROBE.FindEntry( set, MAIN ) ).name, "Sword" )
+check( "drop left the item where it was", successful, false )
+check( "drop links it", WARDROBE.Settings.links[ "Sword" ][1], SWORD )
+check( "now blocked (sword not carried)", WARDROBE.IsBlocked( StatusOf() ), true )
+check( "cell red", Cell( MAIN ).frame:GetBackColor(), WARDROBE.Colors.missing )
+check( "missing item drawn from its icon id", Cell( MAIN ).icon:GetBackground(), 205 )
+check( "worn item drawn by the game", Cell( HEAD ).itemControl:GetItem(), items.helm )
+check( "and shown", Cell( HEAD ).itemControl:IsVisible(), true )
+check( "head cell green", Cell( HEAD ).frame:GetBackColor(), WARDROBE.Colors.worn )
+check( "empty cell grey", Cell( CHEST ).frame:GetBackColor(), WARDROBE.Colors.none )
+check( "saved", #WARDROBE.Normalise( stub.store.character.wardrobeSettings ).sets[1].items, 2 )
+
+-- laid out like the character window: earrings top left, head top right, main hand bottom row
+local ex, ey = Cell( 13 ).box:GetPosition()
+local hx, hy = Cell( HEAD ).box:GetPosition()
+local mx, my = Cell( MAIN ).box:GetPosition()
+local px_, py_ = Cell( 15 ).box:GetPosition()
+check( "earring 1 and head share the top row", ey, hy )
+check( "jewellery left of armour", ex < hx, true )
+check( "pocket at the bottom of the left column", py_ > ey, true )
+check( "weapons below both columns", my > py_, true )
+
+-- hovering a slot shows its details in the middle; leaving shows the set again
+Cell( MAIN ).box.MouseEnter()
+check( "hover: slot", WARDROBE.Window.info.title:GetText(), "Main hand" )
+check( "hover: item", WARDROBE.Window.info.name:GetText(), "Sword" )
+check( "hover: where it is", WARDROBE.Window.info.state:GetText(), "Not worn and not in your bags" )
+Cell( MAIN ).box.MouseLeave()
+check( "leave: the set", WARDROBE.Window.info.name:GetText(), "Raid" )
+Cell( CHEST ).box.MouseEnter()
+check( "hover: empty slot", WARDROBE.Window.info.name:GetText(), "Not part of this set" )
+Cell( CHEST ).box.MouseLeave()
+
+
+-- replacing the item in a slot
+Cell( HEAD ).box.DragDrop( nil, DropArgs( ARMOUR ) )
+check( "head replaced", select( 2, WARDROBE.FindEntry( set, HEAD ) ).name, "Armour" )
+check( "still two items", #set.items, 2 )
+
+-- the same item dropped on another slot moves there
+Cell( CHEST ).box.DragDrop( nil, DropArgs( ARMOUR ) )
+check( "moved off the head", WARDROBE.FindEntry( set, HEAD ), nil )
+check( "onto the chest", select( 2, WARDROBE.FindEntry( set, CHEST ) ).name, "Armour" )
+
+-- right-click clears a slot
+Cell( MAIN ).box.MouseClick( nil, { Button = Turbine.UI.MouseButton.Right } )
+check( "sword cleared", WARDROBE.FindEntry( set, MAIN ), nil )
+Cell( CHEST ).box.MouseClick( nil, { Button = Turbine.UI.MouseButton.Left } )
+check( "left-click clears nothing", WARDROBE.FindEntry( set, CHEST ) ~= nil, true )
+
+-- a skill is refused
+Cell( HEAD ).box.DragDrop( nil, { DragDropInfo = { GetShortcut = function() return stub.NewShortcut( 6, "0x1" ) end } } )
+check( "skill refused", WARDROBE.FindEntry( set, HEAD ), nil )
+
+-- rename
+WARDROBE.Window.nameBox:SetText( "Healing" )
+WARDROBE.Window.nameBox.TextChanged()
+check( "renamed", set.name, "Healing" )
+
+---------------------------------------------------------------------------------------------------
+section( "update and delete need a second click" )
+---------------------------------------------------------------------------------------------------
+
+Boot( Save{ { name = "A", items = { Entry( HEAD, items.helm ) } }, { name = "B", items = {} } },
+	{ worn = { [CHEST] = items.armour } } )
+WARDROBE.Window:Show()
+
+WARDROBE.Window.updateButton.Click()
+check( "update armed, not done", WARDROBE.Settings.sets[1].items[1].name, "Helm" )
+WARDROBE.Window.updateButton.Click()
+check( "update overwrote", WARDROBE.Settings.sets[1].items[1].name, "Armour" )
+
+WARDROBE.Window.deleteButton.Click()
+check( "delete armed, not done", #WARDROBE.Settings.sets, 2 )
+stub.Tick( 4 )
+check( "disarmed after a while", WARDROBE.Window.deleteButton:GetText(), "Delete set" )
+WARDROBE.Window.deleteButton.Click()
+WARDROBE.Window.deleteButton.Click()
+check( "deleted", #WARDROBE.Settings.sets, 1 )
+check( "the other one is left", WARDROBE.Settings.sets[1].name, "B" )
+
+---------------------------------------------------------------------------------------------------
+section( "selecting and the active set" )
+---------------------------------------------------------------------------------------------------
+
+Boot( Save{
+	{ name = "Small", items = { Entry( HEAD, items.helm ) } },
+	{ name = "Full",  items = { Entry( HEAD, items.helm ), Entry( CHEST, items.armour ) } },
+	{ name = "Other", items = { Entry( MAIN, items.sword ) } },
+}, { worn = { [HEAD] = items.helm, [CHEST] = items.armour } } )
+
+check( "tie goes to the larger set", WARDROBE.State.active, 2 )
+check( "button names it", string.find( WARDROBE.ActiveText(), "Full (2/2)", 1, true ) ~= nil, true )
+
+local button = WARDROBE.Button
+check( "panel closed", button.panel:IsVisible(), false )
+button.slot.quickslot.MouseEnter()
+check( "hover opens the panel", button.panel:IsVisible(), true )
+check( "one row per set", #button.rows, 3 )
+check( "selected row lit", button.rows[1].row:GetBackColor(), WARDROBE.Colors.selected )
+button.rows[3].row.MouseClick( nil, { Button = Turbine.UI.MouseButton.Left } )
+check( "picked", WARDROBE.Settings.selected, 3 )
+check( "button follows the pick", button.slot.mark:GetText(), "1" )
+check( "panel redrawn", button.rows[3].row:GetBackColor(), WARDROBE.Colors.selected )
+
+-- the panel stays while the mouse is over it, and closes a moment after it leaves
+local px, py = button.panel:GetPosition()
+stub.mouseX, stub.mouseY = px + 5, py + 5
+stub.Tick( 1 )
+check( "stays while hovered", button.panel:IsVisible(), true )
+stub.mouseX, stub.mouseY = 0, 0
+stub.Tick( 0.2 )
+stub.Tick( 0.2 )
+stub.Tick( 0.2 )
+check( "closes once left", button.panel:IsVisible(), false )
+
+-- nothing worn: no active set
+Boot( Save{ { name = "Raid", items = { Entry( HEAD, items.helm ) } } } )
+check( "nothing active", WARDROBE.State.active, nil )
+check( "no active text", WARDROBE.ActiveText(), "" )
+
+---------------------------------------------------------------------------------------------------
+section( "the floating button" )
+---------------------------------------------------------------------------------------------------
+
+Boot( Save( { { name = "Raid", items = {} } }, { button = { left = 0.25, top = 0.5, visible = true } } ) )
+local x, y = WARDROBE.Button.window:GetPosition()
+check( "placed from the savefile", x, 480 )
+check( "empty set says so", WARDROBE.Button.slot.mark:GetText(), "-" )
+check( "empty set: name grey", WARDROBE.Button.nameLabel:GetForeColor(), WARDROBE.Colors.dim )
+WARDROBE.Button.nameArea.MouseEnter()
+check( "hovering the name opens the panel", WARDROBE.Button.panel:IsVisible(), true )
+WARDROBE.Button:ClosePanel()
+
+-- a drag on the panel's title moves it and saves; a press that does not move opens the window
+WARDROBE.Button:OpenPanel()
+local area = WARDROBE.Button.handle
+stub.mouseX, stub.mouseY = 500, 560
+area.MouseDown( nil, { Button = Turbine.UI.MouseButton.Left } )
+stub.mouseX, stub.mouseY = 600, 600
+area.MouseMove()
+local panelX = WARDROBE.Button.panel:GetPosition()
+area.MouseUp( nil, { Button = Turbine.UI.MouseButton.Left } )
+x, y = WARDROBE.Button.window:GetPosition()
+check( "dragged", x, 580 )
+check( "panel moved along, beside the button", panelX, 580 + 60 + 40 + 4 )
+check( "position saved", WARDROBE.Settings.button.left, 580 / 1920 )
+check( "drag did not open the window", WARDROBE.Window:IsVisible(), false )
+
+area.MouseDown( nil, { Button = Turbine.UI.MouseButton.Left } )
+area.MouseUp( nil, { Button = Turbine.UI.MouseButton.Left } )
+check( "a click opens the window", WARDROBE.Window:IsVisible(), true )
+
+WARDROBE.SetButtonVisible( false )
+check( "hidden", WARDROBE.Button.window:IsVisible(), false )
+check( "panel closed with it", WARDROBE.Button.panel:IsVisible(), false )
+check( "remembered", WARDROBE.Settings.button.visible, false )
+
+---------------------------------------------------------------------------------------------------
+section( "savefile round trip" )
+---------------------------------------------------------------------------------------------------
+
+Boot( Save{ { name = "300", items = { Entry( HEAD, items.helm ), Entry( RING2, items.ringB, true ) } } } )
+WARDROBE.Settings.selected = 1
+WARDROBE.Save()
+local raw = stub.store.character.wardrobeSettings
+
+if euro then
+	check( "euro: numbers stored as strings", type( raw.sets["1"].items["1"].slot ), "string" )
+end
+
+local again = WARDROBE.Normalise( raw )
+check( "set name that looks numeric stays a string", again.sets[1].name, "300" )
+check( "slot back to a number", again.sets[1].items[1].slot, HEAD )
+check( "data untouched", again.sets[1].items[1].data, HELM )
+check( "icon back to a number", again.sets[1].items[1].icon, 201 )
+check( "empty data kept", again.sets[1].items[2].data, "" )
+check( "button visibility kept", again.button.visible, true )
+
+---------------------------------------------------------------------------------------------------
+section( "normalise repairs bad input" )
+---------------------------------------------------------------------------------------------------
+
+local repaired = WARDROBE.Normalise{
+	selected = 9,
+	window = { left = 7, top = "x" },
+	button = { visible = "false" },
+	sets = {
+		{ name = "Ok", items = {
+			{ slot = 99, name = "Unknown slot" },
+			{ slot = HEAD, name = "" },
+			{ slot = HEAD, name = "Helm", data = 12 },
+			{ slot = HEAD, name = "Second helm" },
+			"junk",
+		} },
+		"junk",
+	},
+}
+check( "one set kept", #repaired.sets, 1 )
+check( "one item kept", #repaired.sets[1].items, 1 )
+check( "bad data becomes empty", repaired.sets[1].items[1].data, "" )
+check( "first item in a slot wins", repaired.sets[1].items[1].name, "Helm" )
+check( "selected clamped", repaired.selected, 1 )
+check( "left clamped", repaired.window.left, 1 )
+check( "top defaulted", repaired.window.top, WARDROBE.Defaults.window.top )
+check( "euro false honoured", repaired.button.visible, false )
+check( "nothing at all is fine", #WARDROBE.Normalise( nil ).sets, 0 )
+
+---------------------------------------------------------------------------------------------------
+section( "unload" )
+---------------------------------------------------------------------------------------------------
+
+Boot( Save{ { name = "Raid", items = { Entry( HEAD, items.helm ) } } } )
+check( "equipment hooked", equipment.ItemEquipped ~= nil, true )
+check( "bags hooked", backpack.ItemAdded ~= nil, true )
+
+-- another plugin's handler on the same event must survive
+local other = function() end
+WARDROBE.AddCallback( backpack, "ItemMoved", other )
+
+plugin.Unload()
+check( "equip handler gone", equipment.ItemEquipped, nil )
+check( "unequip handler gone", equipment.ItemUnequipped, nil )
+check( "added handler gone", backpack.ItemAdded, nil )
+check( "removed handler gone", backpack.ItemRemoved, nil )
+local kept = backpack.ItemMoved
+check( "other plugin's handler kept", kept == other or ( type( kept ) == "table" and #kept == 1 and kept[1] == other ), true )
+check( "button hidden", WARDROBE.Button.window:IsVisible(), false )
+check( "window hidden", WARDROBE.Window:IsVisible(), false )
+check( "command removed", stub.command, nil )
+
+---------------------------------------------------------------------------------------------------
+
+print( string.format( "%d passed, %d failed (%s client)", passed, failed, euro and "euro" or "English" ) )
+
+if failed > 0 then os.exit( 1 ) end

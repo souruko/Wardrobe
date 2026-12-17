@@ -1,0 +1,81 @@
+# Wardrobe
+
+Named equipment sets, put back on with one button.
+
+- **Sets.** A set is the item for some or all of your equipment slots. Make one from what you wear,
+  update it from what you wear, rename it, delete it.
+- **Editing.** Drag an item onto a slot of the paperdoll to set that slot. Right-click a slot to
+  take it out of the set, and the set then ignores that slot.
+- **Layout.** Like the character window: jewellery on the left, armour on the right, weapons and
+  tools along the bottom. Hover a slot to see its details in the middle.
+- **Taking off first.** Before a new piece goes into Earring 2, Bracelet 2, Ring 2, the main hand
+  or the ranged/class item slot, a foreign item in that slot comes off. The button shows it in blue
+  with **OFF**, and a click puts it in the bags. This keeps rings out of the wrong slot and stops a
+  legendary from being refused.
+- **Equipping.** The equip button always holds the next piece of the selected set that is in your
+  bags. **Right-click it**, as you would in the bags, and the piece goes on and the button moves to
+  the following one. A red count in its corner says how many are left.
+- **Complete.** Once the set is fully on, the button gets a green frame and becomes a normal
+  quickslot. It holds the main weapon by default, if that has been dragged on, or anything you drop
+  on it. Each set keeps its own, and **Reset complete button** goes back to the default.
+- **Missing pieces.** If any piece is neither worn nor in the bags, the set is blocked. The button
+  equips nothing and shows the number of missing pieces in red, and the window lists them.
+- **Active set.** The window title and the hover panel show which set you are wearing the most of,
+  e.g. `Wearing: Raid DPS (18/20)`.
+- **On-screen button.** The equip slot with the selected set's name above it: green once the set
+  is fully on, grey otherwise. Hovering either opens a panel with the set's status and one row per
+  set: click a row to switch sets. Drag the panel's title to move the button, and click the title to
+  open the window.
+
+Slot colours: green worn, yellow in bags, red missing, grey not part of the set.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `/wardrobe` | open / close the set window |
+| `/wardrobe button` | show / hide the floating equip button |
+| `/wardrobe debug` | print what the client reports for your gear and bags |
+| `/wardrobe unlink` | forget the items dropped on Wardrobe (see "links" below) |
+
+## Notes for development
+
+- Plain tables and factories, no `class()`, same style as Gristle and ItemAssist. Load order is in
+  `Main.lua`. `Utils.lua` and `Match.lua` are adapted from ItemAssist.
+- **Equipping is the player's own click, nothing else.** The button shows the live bag `Item` in a
+  mouse-visible `Turbine.UI.Lotro.ItemControl`, and right-clicking it uses the item, as in the bags.
+  Prime Bags draws every bag item this way. The Lua side only chooses which item the button holds.
+- **Links are optional.** `Shortcut( liveItem )` gives an empty shortcut, and real shortcut data only
+  comes from a drag. Items dropped on Wardrobe are kept as `links[itemName] = { data, ... }` (up to
+  4 copies, newest first). A linked piece goes on a `Quickslot` instead (`SetUseOnRightClick( true )`,
+  so it also takes a left-click), and its copies are tried in turn. The button moves to the next copy
+  when the same piece is still due after an equip, or when a click changed nothing for 1.5 s.
+- Item art comes from `GetItemInfo():GetIconImageID()`. `Item:GetIconImageID()` drew blank. Cells
+  draw a present item with a mouse-invisible `ItemControl`, and use the stored icon id only for a
+  missing item.
+- Sets are stored per character as
+  `sets = { { name, items = { { slot, name, data, icon } } } }`. `slot` is the
+  `Turbine.Gameplay.Equipment` index, and `data` is the shortcut data string
+  (`0x<instance>,0x<item id>`). It can be `""` when the client does not describe an undragged item.
+- **Matching** (`Inventory.lua`) runs in two passes, though in practice live items only have names. The first matches on the exact instance. The
+  second matches on name, but only when one side has no instance, so a second copy of a same-named
+  item (often a different tier) never stands in for the real one. Each item is claimed once, which
+  keeps two identical rings apart.
+- Every inventory event re-arms one 0.2 s timer, and the rescan happens there. `ItemEquipped` also
+  takes the just-equipped piece off the button at once, so a fast double click cannot hit it.
+- **Same-named pieces get a warning.** If two pieces of a set share a name (two equal earrings), the
+  right-click route equips the first, and then the button can stay stuck until the mouse has been off
+  it for a few seconds. That was seen in game, and neither a fresh ItemControl, holding the stale
+  bag index, nor a 2 s wait after each equip fixed it. Such pieces are still offered as normal, but `WARDROBE.NeedsLink` flags them:
+  the cell gets an orange corner, the button an orange frame, and the window shows a hint. Dropping
+  each copy onto its own slot gives it data, which goes on the Quickslot and picks exactly that copy.
+  The 3 s bag-index hold (`WARDROBE.Consume`) is kept as a guard against stale bag reads.
+- **The complete button** is a separate Quickslot (`finishSlot`), shown once a set is fully on. It
+  holds `set.finish` (`{ type, data }`, whatever the player dropped on it), else the main-hand
+  piece's data (`WARDROBE.Finish`), else nothing, with the main-hand art drawn over the empty slot.
+  "Emptying" it means making a new one, because `SetShortcut( nil )` misbehaves.
+- Take-offs: `WARDROBE.TakeOffFirst` in `Constants.lua` lists the slots. `Status` sets `takeOff`
+  when the next piece's slot holds an item no set entry claimed. The button then shows an OFF step,
+  and its frame click runs `WARDROBE.TakeOff`, which is `Backpack:PerformItemDrop` into the first
+  free bag slot. That needs no link. It never runs without a click.
+- Offline tests: `cd Wardrobe && sh tests/run_all.sh` (English and German/French client).
