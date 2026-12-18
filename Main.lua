@@ -417,6 +417,24 @@ local function Debug()
 		line( "  set " .. i .. " " .. WARDROBE.Settings.sets[i].name .. ": " .. WARDROBE.Summary( status ) )
 	end
 
+	-- the legendary take-off decision for the selected set
+	local class = nil
+	pcall( function() class = WARDROBE.LocalPlayer:GetClass() end )
+	local legendary = WARDROBE.LegendarySlots()
+	line( "  class " .. tostring( class ) .. ", legendary slots " .. table.concat( legendary, " + " ) )
+
+	local selected = state and state.statuses[ WARDROBE.Settings.selected ]
+	if selected ~= nil then
+		for _, s in ipairs{ 16, 18, 20 } do
+			local record = selected.bySlot[ s ]
+			local worn = WARDROBE.Equipment and WARDROBE.Equipment:GetItem( s )
+			line( "  slot " .. s .. ": set " .. ( record and ( tostring( record.entry.name ) .. " (" .. tostring( record.state ) .. ")" ) or "-" )
+				.. ", worn " .. tostring( worn and WARDROBE.ItemName( worn ) ) )
+		end
+		line( "  next " .. tostring( selected.next and selected.next.entry.slot )
+			.. ", take off " .. tostring( selected.takeOff and selected.takeOff.slot ) )
+	end
+
 	-- the complete button of the selected set: what is stored, and what its quickslot holds
 	local set = WARDROBE.Settings.sets[ WARDROBE.Settings.selected ]
 	if set ~= nil then
