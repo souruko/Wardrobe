@@ -86,13 +86,17 @@ end
 
 function WARDROBE.Snapshot( equipment, backpack )
 
-	local snapshot = { pool = {}, worn = {} }
+	local snapshot = { pool = {}, worn = {}, nameCount = {} }
 
 	local function Add( where, index, item )
 
 		local identity = WARDROBE.Identify( item )
 
 		if identity.name == nil and identity.instance == nil then return end
+
+		if identity.name ~= nil then
+			snapshot.nameCount[ identity.name ] = ( snapshot.nameCount[ identity.name ] or 0 ) + 1
+		end
 
 		snapshot.pool[ #snapshot.pool + 1 ] = {
 			where    = where,
@@ -144,19 +148,58 @@ function WARDROBE.UnlinkedDuplicates( set )
 	return list
 end
 
-function WARDROBE.NeedsLink( set, entry )
+function WARDROBE.NeedsLink( set, entry, snapshot )
 
-	local shared, sameData = false, false
+	local shared, sameData, sameName = false, false, 1
 
 	for i = 1, #set.items do
 		local other = set.items[i]
 		if other ~= entry and other.name == entry.name then
 			shared = true
+			sameName = sameName + 1
 			if other.data ~= "" and other.data == entry.data then sameData = true end
 		end
 	end
 
-	return shared and ( entry.data == "" or sameData )
+	if shared and ( entry.data == "" or sameData ) then return true end
+
+	return WARDROBE.CarriesOtherCopy( set, entry, snapshot, sameName )
+
+end
+
+-- true when the player carries more items of entry's name than the set has pieces of it (an old
+-- legendary with the same name as its replacement), and entry has no data of its own: by name alone
+-- the set may take the other copy for its own piece. Dragging this copy onto its slot fixes that.
+function WARDROBE.CarriesOtherCopy( set, entry, snapshot, sameName )
+
+	if snapshot == nil or snapshot.nameCount == nil then return false end
+	if WARDROBE.Instance( entry.data ) ~= nil then return false end
+
+	if sameName == nil then
+		sameName = 0
+		for i = 1, #set.items do
+			if set.items[i].name == entry.name then sameName = sameName + 1 end
+		end
+	end
+
+	return ( snapshot.nameCount[ entry.name ] or 0 ) > sameName
+
+end
+
+-- the bag item that a piece's own link data stands for, or nil. A quickslot loaded with link data
+-- finds its item through the bags only (it draws a worn one as a black square), so nil means this
+-- exact copy is not in the bags: worn, or not carried.
+function WARDROBE.LinkedBagItem( data )
+
+	if WARDROBE.Instance( data ) == nil then return nil end
+
+	local item = nil
+
+	pcall( function()
+		item = Turbine.UI.Lotro.Shortcut( Turbine.UI.Lotro.ShortcutType.Item, data ):GetItem()
+	end )
+
+	return item
 
 end
 
@@ -277,7 +320,7 @@ end
 
 --[[
 	returns {
-		total, worn, inBags, missing, needsLink,  -- counts; inBags includes needsLink
+		total, worn, inBags, missing, needsLink,  -- counts; needsLink overlaps worn and inBags
 		states  = { [set item index] = { entry, state, candidate } },
 		bySlot  = { [equipment index] = the same record },
 		missingList, needsLinkList = { entry, ... },  -- paperdoll order
@@ -300,14 +343,14 @@ function WARDROBE.Status( set, snapshot )
 	local claimed = {}
 	local found = {}
 
-	local function Pick( entry, accepts )
+	local function Pick( entry, accepts, prefer )
 
 		local best, bestScore = nil, 1000
 
 		for p = 1, #snapshot.pool do
 			local candidate = snapshot.pool[p]
 			if not claimed[ candidate ] and accepts( candidate ) then
-				local score = Preference( entry, candidate )
+				local score = ( prefer or Preference )( entry, candidate )
 				if score < bestScore then
 					best, bestScore = candidate, score
 				end
@@ -329,6 +372,29 @@ function WARDROBE.Status( set, snapshot )
 			found[i] = Pick( entry, function( candidate )
 				return candidate.instance == instance
 			end )
+		end
+	end
+
+	-- pass 1b: a linked piece whose name the player carries more than once (an old and a new
+	-- legendary with the same name). Live items carry no data, so ask the game whether this exact
+	-- copy is in the bags, and take a same-named item from where it is.
+	for o = 1, #order do
+		local i = order[o]
+		local entry = set.items[i]
+		if found[i] == nil and WARDROBE.Instance( entry.data ) ~= nil
+			and ( snapshot.nameCount[ entry.name ] or 0 ) > 1 then
+
+			local bagItem = WARDROBE.LinkedBagItem( entry.data )
+			local where = bagItem ~= nil and "bags" or "worn"
+
+			found[i] = Pick( entry, function( candidate )
+				return candidate.where == where and candidate.name == entry.name
+			end, function( _, candidate )
+				-- the very item the game resolved, if it hands out the same object
+				if bagItem ~= nil and candidate.item == bagItem then return 0 end
+				return Preference( entry, candidate )
+			end )
+
 		end
 	end
 
@@ -359,10 +425,15 @@ function WARDROBE.Status( set, snapshot )
 		elseif candidate.where == "worn" then
 			state = WARDROBE.STATE_WORN
 			status.worn = status.worn + 1
+			-- by name alone a worn copy may be the wrong one: still worth the warning
+			if WARDROBE.CarriesOtherCopy( set, entry, snapshot ) then
+				status.needsLink = status.needsLink + 1
+				status.needsLinkList[ #status.needsLinkList + 1 ] = entry
+			end
 		else
 			state = WARDROBE.STATE_BAGS
 			status.inBags = status.inBags + 1
-			local warn = WARDROBE.NeedsLink( set, entry )
+			local warn = WARDROBE.NeedsLink( set, entry, snapshot )
 			if warn then
 				status.needsLink = status.needsLink + 1
 				status.needsLinkList[ #status.needsLinkList + 1 ] = entry

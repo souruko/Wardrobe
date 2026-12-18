@@ -493,7 +493,11 @@ function WARDROBE.SetWindow.New()
 			hints[ #hints + 1 ] = "Fetch it into your bags - the set stays blocked until then."
 		end
 
-		if WARDROBE.NeedsLink( set, entry ) then
+		local snapshot = WARDROBE.State and WARDROBE.State.snapshot
+
+		if WARDROBE.CarriesOtherCopy( set, entry, snapshot ) then
+			hints[ #hints + 1 ] = "You carry another item with this name, such as an old legendary. By name Wardrobe cannot tell which one belongs to the set, so it may take the other for this piece. Drag this exact copy onto this slot once."
+		elseif WARDROBE.NeedsLink( set, entry ) then
 			hints[ #hints + 1 ] = "Another piece in this set has the same name, so Wardrobe cannot tell the two apart in your bags. It still works, but the button can stick after the first - then move the mouse off it for a moment. Dragging this copy onto this slot once avoids that."
 		end
 
@@ -574,7 +578,7 @@ function WARDROBE.SetWindow.New()
 		end
 
 
-		cell.marker:SetVisible( WARDROBE.NeedsLink( set, entry ) )
+		cell.marker:SetVisible( WARDROBE.NeedsLink( set, entry, WARDROBE.State and WARDROBE.State.snapshot ) )
 
 		return repaired
 
@@ -627,8 +631,8 @@ function WARDROBE.SetWindow.New()
 		elseif status ~= nil and status.needsLink > 0 then
 
 			-- only a warning: the button still offers them
-			lines[1] = "These share a name with another piece. If the button sticks on one, move the"
-			lines[2] = "mouse off it for a moment - or drag each copy onto its own slot once:"
+			lines[1] = "These share a name with another item you carry. Drag each one onto its own"
+			lines[2] = "slot once, so Wardrobe knows which copy belongs to the set:"
 			List( status.needsLinkList, MAX_MISSING_LINES - 2 )
 
 		elseif status ~= nil and status.pairHint then

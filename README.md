@@ -65,6 +65,12 @@ Slot colours: green worn, yellow in bags, red missing, grey not part of the set.
   keeps two identical rings apart.
 - Every inventory event re-arms one 0.2 s timer, and the rescan happens there. `ItemEquipped` also
   takes the just-equipped piece off the button at once, so a fast double click cannot hit it.
+- **Old and new items with the same name** (legendaries are often renamed alike) cannot be told
+  apart by name, so the set may take the old worn one for its own piece and swap nothing. When the
+  player carries more items of a name than the set has pieces of it, an unlinked piece gets the
+  orange warning. Once the piece is dragged onto its slot, its data is asked of the game
+  (`WARDROBE.LinkedBagItem`): a shortcut built from link data finds its item through the bags only,
+  so an item means that copy is in the bags and nothing means it is worn.
 - **Same-named pieces get a warning.** If two pieces of a set share a name (two equal earrings), the
   right-click route equips the first, and then the button can stay stuck until the mouse has been off
   it for a few seconds. That was seen in game, and neither a fresh ItemControl, holding the stale

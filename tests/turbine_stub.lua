@@ -313,6 +313,8 @@ function stub.NewShortcut( a, b )
 	else
 		s._type, s._data = a, b
 		s._item = stub.itemsByData and stub.itemsByData[ b ] or nil
+		-- the client resolves link data through the bags only
+		if stub.resolveInBags ~= nil and s._item ~= nil and not stub.resolveInBags( s._item ) then s._item = nil end
 	end
 
 	function s:GetType() return self._type end

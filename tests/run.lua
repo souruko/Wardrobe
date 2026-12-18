@@ -45,6 +45,11 @@ local items = {
 	ear2   = stub.NewItem( "Earring", "0x0345000259000009,0x70000008", 207 ),
 	staff  = stub.NewItem( "Staff", "0x034500025900000A,0x7000000A", 208 ),
 	rod    = stub.NewItem( "Rod", "0x034500025900000B,0x7000000B", 209 ),
+	-- legendaries renamed alike: a new pair and the old pair they replace, all called "Bonk"
+	bonkM    = stub.NewItem( "Bonk", "0x0345000259000020,0x00000000", 301 ),
+	bonkC    = stub.NewItem( "Bonk", "0x0345000259000021,0x00000000", 302 ),
+	oldBonkM = stub.NewItem( "Bonk", "0x0345000259000022,0x00000000", 301 ),
+	oldBonkC = stub.NewItem( "Bonk", "0x0345000259000023,0x00000000", 302 ),
 }
 
 local equipment, backpack
@@ -60,6 +65,9 @@ local function Boot( saved, options )
 	stub.itemsByData = {}
 
 	for _, item in pairs( items ) do stub.itemsByData[ item._data ] = item end
+
+	-- as in the client: link data finds its item through the bags only
+	stub.resolveInBags = options.bagsOnly and function( item ) return backpack:IndexOf( item ) ~= nil end or nil
 
 	local player = stub.NewActor{ kind = "player", name = "Tester", class = options.class }
 	equipment = stub.NewEquipment()
@@ -466,6 +474,44 @@ check( "class item outside the set stays on", StatusOf().takeOff, nil )
 Boot( Save{ { name = "Raid", items = { Entry( MAIN, items.sword ), Entry( CLASS, items.staff ) } } },
 	{ class = CHAMPION, worn = { [CLASS] = items.staff }, bags = { [1] = items.sword } } )
 check( "own class item stays on", StatusOf().takeOff, nil )
+
+-- old and new legendaries with the same name. Live items carry no data, so by name alone the
+-- old worn pair counts as the set's and nothing is swapped - the set's pieces are flagged instead
+Boot( Save{ { name = "Tank", items = { Entry( MAIN, items.bonkM, true ), Entry( CLASS, items.bonkC, true ) } } },
+	{ class = CHAMPION, fromItem = false, bagsOnly = true,
+	  worn = { [MAIN] = items.oldBonkM, [CLASS] = items.oldBonkC }, bags = { [1] = items.bonkM, [2] = items.bonkC } } )
+check( "unlinked: both flagged", StatusOf().needsLink, 2 )
+WARDROBE.Window:Show()
+local mainCell
+for c = 1, #WARDROBE.Window.cells do
+	if WARDROBE.Window.cells[c].slot == MAIN then mainCell = WARDROBE.Window.cells[c] end
+end
+check( "unlinked: flagged in the window", mainCell.marker:IsVisible(), true )
+
+-- once each new piece is dragged onto its slot, its data tells the copies apart
+Boot( Save{ { name = "Tank", items = { Entry( MAIN, items.bonkM ), Entry( CLASS, items.bonkC ) } } },
+	{ class = CHAMPION, fromItem = false, bagsOnly = true,
+	  worn = { [MAIN] = items.oldBonkM, [CLASS] = items.oldBonkC }, bags = { [1] = items.bonkM, [2] = items.bonkC } } )
+check( "linked: new main hand is in the bags", StatusOf().bySlot[ MAIN ].state, "inBags" )
+check( "linked: new class item is in the bags", StatusOf().bySlot[ CLASS ].state, "inBags" )
+check( "linked: not flagged", StatusOf().needsLink, 0 )
+check( "linked: old main hand off first", StatusOf().takeOff and StatusOf().takeOff.item, items.oldBonkM )
+WARDROBE.Button.slot.frame.MouseClick( nil, { Button = Turbine.UI.MouseButton.Left } )
+Settle()
+check( "linked: then the old class item", StatusOf().takeOff and StatusOf().takeOff.item, items.oldBonkC )
+WARDROBE.Button.slot.frame.MouseClick( nil, { Button = Turbine.UI.MouseButton.Left } )
+Settle()
+check( "linked: both old ones in the bags", equipment.items[ MAIN ] == nil and equipment.items[ CLASS ] == nil, true )
+check( "linked: the new main hand goes on", Click( WARDROBE.Button, MAIN ), items.bonkM )
+check( "linked: main hand worn", StatusOf().bySlot[ MAIN ].state, "worn" )
+check( "linked: the new class item goes on", Click( WARDROBE.Button, CLASS ), items.bonkC )
+check( "linked: complete", WARDROBE.IsComplete( StatusOf() ), true )
+
+-- with the new pair on and the old pair in the bags, the set stays complete
+Boot( Save{ { name = "Tank", items = { Entry( MAIN, items.bonkM ), Entry( CLASS, items.bonkC ) } } },
+	{ class = CHAMPION, fromItem = false, bagsOnly = true,
+	  worn = { [MAIN] = items.bonkM, [CLASS] = items.bonkC }, bags = { [1] = items.oldBonkM, [2] = items.oldBonkC } } )
+check( "linked: worn pair is complete", WARDROBE.IsComplete( StatusOf() ), true )
 
 -- the left ring is not in the list: the game puts a new ring there anyway
 Boot( Save{ { name = "Ring", items = { Entry( RING1, items.ringA ) } } },

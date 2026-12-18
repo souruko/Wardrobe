@@ -428,8 +428,16 @@ local function Debug()
 		for _, s in ipairs{ 16, 18, 20 } do
 			local record = selected.bySlot[ s ]
 			local worn = WARDROBE.Equipment and WARDROBE.Equipment:GetItem( s )
+			local link = "-"
+			if record ~= nil then
+				if WARDROBE.Instance( record.entry.data ) == nil then
+					link = "not linked"
+				else
+					link = WARDROBE.LinkedBagItem( record.entry.data ) ~= nil and "linked, game finds it in the bags" or "linked, not in the bags"
+				end
+			end
 			line( "  slot " .. s .. ": set " .. ( record and ( tostring( record.entry.name ) .. " (" .. tostring( record.state ) .. ")" ) or "-" )
-				.. ", worn " .. tostring( worn and WARDROBE.ItemName( worn ) ) )
+				.. ", worn " .. tostring( worn and WARDROBE.ItemName( worn ) ) .. ", " .. link )
 		end
 		line( "  next " .. tostring( selected.next and selected.next.entry.slot )
 			.. ", take off " .. tostring( selected.takeOff and selected.takeOff.slot ) )
