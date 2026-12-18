@@ -61,23 +61,23 @@ end
 
 -- Slots whose current item has to come off before the set's piece goes on. With both of a pair
 -- full, a clicked earring, bracelet or ring goes into the left slot, so the right one is emptied first
--- and the new piece lands there. A legendary weapon or class item can be refused while another one
--- is in the slot. Taking off is done by Lua (Backpack:PerformItemDrop), but only on a click of the
--- button, never by itself.
+-- and the new piece lands there. A legendary can be refused while another one is in the slot: the
+-- main hand always holds one, and the class's legendary class item slot (WARDROBE.LegendarySlots)
+-- is added at run time. Taking off is done by Lua (Backpack:PerformItemDrop), but only on a click
+-- of the button, never by itself.
 WARDROBE.TakeOffFirst = {
 	[14] = true,   -- Earring 2
 	[9]  = true,   -- Bracelet 2
 	[12] = true,   -- Ring 2
 	[16] = true,   -- Main hand (legendary weapon)
-	[18] = true,   -- Ranged / class item (legendary class item)
 }
 
--- Slots that are cleared together. A tracery on one legendary can refuse a legendary in the other
--- slot, so when both of the set's legendaries are still in the bags, both foreign ones come off
--- before either goes on. Listed in the order they come off.
-WARDROBE.TakeOffGroup = {
-	[16] = { 16, 18 },
-	[18] = { 16, 18 },
+-- Where each class wears its legendary class item. Most use the class slot; a Hunter's second
+-- legendary is the bow in the ranged slot. A class not listed gets the default.
+WARDROBE.MAIN_HAND = 16
+WARDROBE.CLASS_ITEM_SLOT_DEFAULT = 20
+WARDROBE.ClassItemSlot = {
+	[162] = 18,   -- Hunter (Turbine.Gameplay.Class.Hunter): bow or crossbow
 }
 
 -- The game chooses which of a pair a clicked ring, earring or bracelet goes into, so a set counts a

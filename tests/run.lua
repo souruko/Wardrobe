@@ -21,7 +21,8 @@ end
 local function section( name ) print( "-- " .. name ) end
 
 -- equipment indices
-local HEAD, CHEST, RING1, RING2, MAIN, CLASS = 1, 2, 11, 12, 16, 18
+local HEAD, CHEST, RING1, RING2, MAIN, RANGED, CLASS = 1, 2, 11, 12, 16, 18, 20
+local HUNTER, CHAMPION = 162, 172
 
 -- item data strings, the shape a drag hands out
 local HELM   = "0x0345000259000001,0x70000001"
@@ -60,7 +61,7 @@ local function Boot( saved, options )
 
 	for _, item in pairs( items ) do stub.itemsByData[ item._data ] = item end
 
-	local player = stub.NewActor{ kind = "player", name = "Tester" }
+	local player = stub.NewActor{ kind = "player", name = "Tester", class = options.class }
 	equipment = stub.NewEquipment()
 	backpack = stub.NewBackpack( 30 )
 	backpack.equipment = equipment
@@ -413,9 +414,10 @@ Boot( Save{ { name = "Raid", items = { Entry( MAIN, items.sword ) } } },
 	{ worn = { [MAIN] = items.axe }, bags = { [1] = items.sword } } )
 check( "main hand comes off first", StatusOf().takeOff and StatusOf().takeOff.slot, MAIN )
 
--- both legendaries swap: a tracery on either can refuse the other, so both come off first
+-- both legendaries swap: a tracery on either can refuse the other, so both come off first.
+-- Most classes wear the legendary class item in the class slot.
 Boot( Save{ { name = "Raid", items = { Entry( MAIN, items.sword ), Entry( CLASS, items.staff ) } } },
-	{ worn = { [MAIN] = items.axe, [CLASS] = items.rod }, bags = { [1] = items.sword, [2] = items.staff } } )
+	{ class = CHAMPION, worn = { [MAIN] = items.axe, [CLASS] = items.rod }, bags = { [1] = items.sword, [2] = items.staff } } )
 check( "main hand off first", StatusOf().takeOff and StatusOf().takeOff.slot, MAIN )
 WARDROBE.Button.slot.frame.MouseClick( nil, { Button = Turbine.UI.MouseButton.Left } )
 Settle()
@@ -425,17 +427,44 @@ WARDROBE.Button.slot.frame.MouseClick( nil, { Button = Turbine.UI.MouseButton.Le
 Settle()
 check( "both emptied", equipment.items[ MAIN ] == nil and equipment.items[ CLASS ] == nil, true )
 check( "then the sword", Click( WARDROBE.Button, MAIN ), items.sword )
-check( "then the staff", Click( WARDROBE.Button, CLASS ), items.staff )
+check( "then the class item", Click( WARDROBE.Button, CLASS ), items.staff )
 check( "legendaries complete", WARDROBE.IsComplete( StatusOf() ), true )
+
+-- the legendary class item on its own comes off first too
+Boot( Save{ { name = "Raid", items = { Entry( CLASS, items.staff ) } } },
+	{ class = CHAMPION, worn = { [CLASS] = items.rod }, bags = { [1] = items.staff } } )
+check( "class item off first", StatusOf().takeOff and StatusOf().takeOff.slot, CLASS )
+
+-- outside the hunter, the ranged slot holds no legendary: a bow there is just replaced
+Boot( Save{ { name = "Raid", items = { Entry( MAIN, items.sword ), Entry( RANGED, items.staff ) } } },
+	{ class = CHAMPION, worn = { [MAIN] = items.axe, [RANGED] = items.rod }, bags = { [1] = items.sword, [2] = items.staff } } )
+check( "main hand off", StatusOf().takeOff and StatusOf().takeOff.slot, MAIN )
+WARDROBE.Button.slot.frame.MouseClick( nil, { Button = Turbine.UI.MouseButton.Left } )
+Settle()
+check( "champion's bow stays on until replaced", StatusOf().takeOff, nil )
+check( "sword offered", ButtonItem( WARDROBE.Button ), items.sword )
+
+-- a hunter's second legendary is the bow in the ranged slot
+Boot( Save{ { name = "Raid", items = { Entry( MAIN, items.sword ), Entry( RANGED, items.staff ), Entry( CLASS, items.helm ) } } },
+	{ class = HUNTER, worn = { [MAIN] = items.axe, [RANGED] = items.rod, [CLASS] = items.armour },
+	  bags = { [1] = items.sword, [2] = items.staff, [3] = items.helm } } )
+check( "hunter: main hand off", StatusOf().takeOff and StatusOf().takeOff.slot, MAIN )
+WARDROBE.Button.slot.frame.MouseClick( nil, { Button = Turbine.UI.MouseButton.Left } )
+Settle()
+check( "hunter: then the bow", StatusOf().takeOff and StatusOf().takeOff.slot, RANGED )
+WARDROBE.Button.slot.frame.MouseClick( nil, { Button = Turbine.UI.MouseButton.Left } )
+Settle()
+check( "hunter: class slot is not a legendary", StatusOf().takeOff, nil )
+check( "hunter: sword offered", ButtonItem( WARDROBE.Button ), items.sword )
 
 -- only one legendary in the set: the other slot is left alone
 Boot( Save{ { name = "Raid", items = { Entry( MAIN, items.sword ) } } },
-	{ worn = { [CLASS] = items.rod }, bags = { [1] = items.sword } } )
+	{ class = CHAMPION, worn = { [CLASS] = items.rod }, bags = { [1] = items.sword } } )
 check( "class item outside the set stays on", StatusOf().takeOff, nil )
 
 -- the set's class item already worn: nothing more comes off
 Boot( Save{ { name = "Raid", items = { Entry( MAIN, items.sword ), Entry( CLASS, items.staff ) } } },
-	{ worn = { [CLASS] = items.staff }, bags = { [1] = items.sword } } )
+	{ class = CHAMPION, worn = { [CLASS] = items.staff }, bags = { [1] = items.sword } } )
 check( "own class item stays on", StatusOf().takeOff, nil )
 
 -- the left ring is not in the list: the game puts a new ring there anyway

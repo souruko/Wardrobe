@@ -8,11 +8,12 @@ Named equipment sets, put back on with one button.
   take it out of the set, and the set then ignores that slot.
 - **Layout.** Like the character window: jewellery on the left, armour on the right, weapons and
   tools along the bottom. Hover a slot to see its details in the middle.
-- **Taking off first.** Before a new piece goes into Earring 2, Bracelet 2, Ring 2, the main hand
-  or the ranged/class item slot, a foreign item in that slot comes off. The button shows it in blue
-  with **OFF**, and a click puts it in the bags. This keeps rings out of the wrong slot and stops a
-  legendary from being refused. When the set swaps both legendaries (main hand and class item), both
-  old ones come off before either new one goes on, since a tracery on one can refuse the other.
+- **Taking off first.** Before a new piece goes into Earring 2, Bracelet 2, Ring 2 or a legendary
+  slot, a foreign item in that slot comes off. The button shows it in blue with **OFF**, and a click
+  puts it in the bags. This keeps rings out of the wrong slot and stops a legendary from being
+  refused. The legendary slots are the main hand and the class's legendary class item slot: the
+  class slot for most classes, the ranged slot for a Hunter. When the set swaps both legendaries,
+  both old ones come off before either new one goes on, since a tracery on one can refuse the other.
 - **Equipping.** The equip button always holds the next piece of the selected set that is in your
   bags. **Right-click it**, as you would in the bags, and the piece goes on and the button moves to
   the following one. A red count in its corner says how many are left.
