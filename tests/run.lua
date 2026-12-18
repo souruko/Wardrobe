@@ -21,7 +21,7 @@ end
 local function section( name ) print( "-- " .. name ) end
 
 -- equipment indices
-local HEAD, CHEST, RING1, RING2, MAIN = 1, 2, 11, 12, 16
+local HEAD, CHEST, RING1, RING2, MAIN, CLASS = 1, 2, 11, 12, 16, 18
 
 -- item data strings, the shape a drag hands out
 local HELM   = "0x0345000259000001,0x70000001"
@@ -42,6 +42,8 @@ local items = {
 	axe    = stub.NewItem( "Axe", AXE, 206 ),
 	ear    = stub.NewItem( "Earring", "0x0345000259000008,0x70000008", 207 ),
 	ear2   = stub.NewItem( "Earring", "0x0345000259000009,0x70000008", 207 ),
+	staff  = stub.NewItem( "Staff", "0x034500025900000A,0x7000000A", 208 ),
+	rod    = stub.NewItem( "Rod", "0x034500025900000B,0x7000000B", 209 ),
 }
 
 local equipment, backpack
@@ -410,6 +412,31 @@ check( "own pieces stay on", StatusOf().takeOff, nil )
 Boot( Save{ { name = "Raid", items = { Entry( MAIN, items.sword ) } } },
 	{ worn = { [MAIN] = items.axe }, bags = { [1] = items.sword } } )
 check( "main hand comes off first", StatusOf().takeOff and StatusOf().takeOff.slot, MAIN )
+
+-- both legendaries swap: a tracery on either can refuse the other, so both come off first
+Boot( Save{ { name = "Raid", items = { Entry( MAIN, items.sword ), Entry( CLASS, items.staff ) } } },
+	{ worn = { [MAIN] = items.axe, [CLASS] = items.rod }, bags = { [1] = items.sword, [2] = items.staff } } )
+check( "main hand off first", StatusOf().takeOff and StatusOf().takeOff.slot, MAIN )
+WARDROBE.Button.slot.frame.MouseClick( nil, { Button = Turbine.UI.MouseButton.Left } )
+Settle()
+check( "then the class item, before the sword goes on", StatusOf().takeOff and StatusOf().takeOff.slot, CLASS )
+check( "of the old class item", StatusOf().takeOff and StatusOf().takeOff.item, items.rod )
+WARDROBE.Button.slot.frame.MouseClick( nil, { Button = Turbine.UI.MouseButton.Left } )
+Settle()
+check( "both emptied", equipment.items[ MAIN ] == nil and equipment.items[ CLASS ] == nil, true )
+check( "then the sword", Click( WARDROBE.Button, MAIN ), items.sword )
+check( "then the staff", Click( WARDROBE.Button, CLASS ), items.staff )
+check( "legendaries complete", WARDROBE.IsComplete( StatusOf() ), true )
+
+-- only one legendary in the set: the other slot is left alone
+Boot( Save{ { name = "Raid", items = { Entry( MAIN, items.sword ) } } },
+	{ worn = { [CLASS] = items.rod }, bags = { [1] = items.sword } } )
+check( "class item outside the set stays on", StatusOf().takeOff, nil )
+
+-- the set's class item already worn: nothing more comes off
+Boot( Save{ { name = "Raid", items = { Entry( MAIN, items.sword ), Entry( CLASS, items.staff ) } } },
+	{ worn = { [CLASS] = items.staff }, bags = { [1] = items.sword } } )
+check( "own class item stays on", StatusOf().takeOff, nil )
 
 -- the left ring is not in the list: the game puts a new ring there anyway
 Boot( Save{ { name = "Ring", items = { Entry( RING1, items.ringA ) } } },

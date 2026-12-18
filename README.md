@@ -11,7 +11,8 @@ Named equipment sets, put back on with one button.
 - **Taking off first.** Before a new piece goes into Earring 2, Bracelet 2, Ring 2, the main hand
   or the ranged/class item slot, a foreign item in that slot comes off. The button shows it in blue
   with **OFF**, and a click puts it in the bags. This keeps rings out of the wrong slot and stops a
-  legendary from being refused.
+  legendary from being refused. When the set swaps both legendaries (main hand and class item), both
+  old ones come off before either new one goes on, since a tracery on one can refuse the other.
 - **Equipping.** The equip button always holds the next piece of the selected set that is in your
   bags. **Right-click it**, as you would in the bags, and the piece goes on and the button moves to
   the following one. A red count in its corner says how many are left.

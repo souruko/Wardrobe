@@ -393,10 +393,24 @@ function WARDROBE.Status( set, snapshot )
 			if candidate.where == "worn" then wornClaimed[ candidate.index ] = true end
 		end
 
-		local current = snapshot.worn[ slot ]
+		local function Foreign( s )
+			local current = snapshot.worn[ s ]
+			if WARDROBE.TakeOffFirst[ s ] and current ~= nil and not wornClaimed[ s ] then
+				return { slot = s, item = current, name = WARDROBE.ItemName( current ) or "?" }
+			end
+		end
 
-		if WARDROBE.TakeOffFirst[ slot ] and current ~= nil and not wornClaimed[ slot ] then
-			status.takeOff = { slot = slot, item = current, name = WARDROBE.ItemName( current ) or "?" }
+		-- the slot itself, and with a legendary the other legendary slot too, if the set's piece
+		-- for it is also still waiting in the bags: both are emptied before either goes on
+		local group = WARDROBE.TakeOffGroup[ slot ] or { slot }
+
+		for g = 1, #group do
+			local s = group[g]
+			local record = status.bySlot[ s ]
+			if s == slot or ( record ~= nil and record.state == WARDROBE.STATE_BAGS ) then
+				status.takeOff = Foreign( s )
+				if status.takeOff ~= nil then break end
+			end
 		end
 
 		local partner = WARDROBE.Partner[ slot ]

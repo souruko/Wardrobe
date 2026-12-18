@@ -72,6 +72,14 @@ WARDROBE.TakeOffFirst = {
 	[18] = true,   -- Ranged / class item (legendary class item)
 }
 
+-- Slots that are cleared together. A tracery on one legendary can refuse a legendary in the other
+-- slot, so when both of the set's legendaries are still in the bags, both foreign ones come off
+-- before either goes on. Listed in the order they come off.
+WARDROBE.TakeOffGroup = {
+	[16] = { 16, 18 },
+	[18] = { 16, 18 },
+}
+
 -- The game chooses which of a pair a clicked ring, earring or bracelet goes into, so a set counts a
 -- pair as worn when both its items are on in either order.
 WARDROBE.Partner = { [8] = 9, [9] = 8, [11] = 12, [12] = 11, [13] = 14, [14] = 13 }
