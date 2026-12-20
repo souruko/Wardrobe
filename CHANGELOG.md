@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1.0
+
+Swapping legendaries works properly now. When a set changes both your main-hand weapon and your
+legendary class item, the equip button takes **both** old ones off first and only then puts the new
+ones on, so a tracery on one can no longer refuse the other. The class item slot is the right one for
+your class: the class slot for most, the ranged slot (the bow) for a Hunter.
+
+An old legendary with the same name as its replacement no longer counts as the set's own piece.
+Drag the right copy onto its slot in the window once, and Wardrobe tells the two apart from then on,
+including two identical copies kept in different sets. The chat line after the drop says which copy
+it took. If you carry more items of a name than the set uses and none has been dragged on yet, the
+slot shows the orange warning. Dropping an item on the equip button now links it to the selected
+set's piece of that name too.
+
+Pictures of pieces that are not on you are drawn with their proper background and quality frame,
+just like the ones in your bags.
+
+The panel that opens over the equip button shows the selected set's name and how much of it is on
+(for example *Raid DPS (18/20)*) in its title bar, with the set list straight underneath and less
+clutter around it.
+
+Escape closes the Wardrobe window, as it does the game's own windows.
+
 ## 0.0.1
 
 When a set is fully on, the equip button now shows a picture of the set's main weapon instead of a

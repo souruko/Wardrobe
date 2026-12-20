@@ -283,9 +283,10 @@ end
 ---------------------------------------------------------------------------------------------------
 
 -- an item; data is the shortcut data string a drag would hand out
-function stub.NewItem( name, data, icon )
-	local item = { _name = name, _data = data, _icon = icon }
+function stub.NewItem( name, data, icon, quality )
+	local item = { _name = name, _data = data, _icon = icon, _quality = quality }
 	function item:GetName() return self._name end
+	function item:GetQuality() return self._quality end
 	function item:GetIconImageID() return self._icon end
 	function item:GetItemInfo()
 		local outer = self
@@ -313,6 +314,13 @@ function stub.NewShortcut( a, b )
 	else
 		s._type, s._data = a, b
 		s._item = stub.itemsByData and stub.itemsByData[ b ] or nil
+		-- the client resolves link data through the bags only
+		if stub.resolveInBags ~= nil and s._item ~= nil and not stub.resolveInBags( s._item ) then s._item = nil end
+		-- a fresh object for the same item, as the client may hand out
+		if stub.resolveClone and s._item ~= nil then
+			local original = s._item
+			s._item = setmetatable( {}, { __index = original } )
+		end
 	end
 
 	function s:GetType() return self._type end
@@ -560,7 +568,7 @@ function stub.Install( localPlayer, options )
 				Shortcut = function( a, b ) return stub.NewShortcut( a, b ) end,
 				ShortcutType = { Undefined = 0, Item = 2, Alias = 4, Emote = 5, Skill = 6 },
 				LotroUIElement = { Vitals = 268435465, Target = 268435467 },
-				Action = {},
+				Action = { Escape = 145 },
 			},
 		},
 	}

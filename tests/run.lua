@@ -21,7 +21,8 @@ end
 local function section( name ) print( "-- " .. name ) end
 
 -- equipment indices
-local HEAD, CHEST, RING1, RING2, MAIN = 1, 2, 11, 12, 16
+local HEAD, CHEST, RING1, RING2, MAIN, RANGED, CLASS = 1, 2, 11, 12, 16, 18, 20
+local HUNTER, CHAMPION = 162, 172
 
 -- item data strings, the shape a drag hands out
 local HELM   = "0x0345000259000001,0x70000001"
@@ -42,6 +43,19 @@ local items = {
 	axe    = stub.NewItem( "Axe", AXE, 206 ),
 	ear    = stub.NewItem( "Earring", "0x0345000259000008,0x70000008", 207 ),
 	ear2   = stub.NewItem( "Earring", "0x0345000259000009,0x70000008", 207 ),
+	staff  = stub.NewItem( "Staff", "0x034500025900000A,0x7000000A", 208 ),
+	rod    = stub.NewItem( "Rod", "0x034500025900000B,0x7000000B", 209 ),
+	-- legendaries renamed alike: a new pair and the old pair they replace, all called "Bonk"
+	bonkM    = stub.NewItem( "Bonk", "0x0345000259000020,0x00000000", 301 ),
+	bonkC    = stub.NewItem( "Bonk", "0x0345000259000021,0x00000000", 302 ),
+	oldBonkM = stub.NewItem( "Bonk", "0x0345000259000022,0x00000000", 301 ),
+	oldBonkC = stub.NewItem( "Bonk", "0x0345000259000023,0x00000000", 302 ),
+	-- a class item and the older one it replaced: same name and art, another quality
+	belt     = stub.NewItem( "Guardian's Belt", "0x0345000259000030,0x00000000", 303, 5 ),
+	oldBelt  = stub.NewItem( "Guardian's Belt", "0x0345000259000031,0x00000000", 303, 4 ),
+	-- two identical copies of one class item, each for its own set: nothing read tells them apart
+	twinA    = stub.NewItem( "Twin Belt", "0x0345000259000040,0x00000000", 304, 5 ),
+	twinB    = stub.NewItem( "Twin Belt", "0x0345000259000041,0x00000000", 304, 5 ),
 }
 
 local equipment, backpack
@@ -58,7 +72,11 @@ local function Boot( saved, options )
 
 	for _, item in pairs( items ) do stub.itemsByData[ item._data ] = item end
 
-	local player = stub.NewActor{ kind = "player", name = "Tester" }
+	-- as in the client: link data finds its item through the bags only
+	stub.resolveInBags = options.bagsOnly and function( item ) return backpack:IndexOf( item ) ~= nil end or nil
+	stub.resolveClone = options.clone
+
+	local player = stub.NewActor{ kind = "player", name = "Tester", class = options.class }
 	equipment = stub.NewEquipment()
 	backpack = stub.NewBackpack( 30 )
 	backpack.equipment = equipment
@@ -104,7 +122,11 @@ end
 local function ButtonItem( view )
 	if view.slot.quickslot:IsVisible() then
 		local shortcut = view.slot.quickslot:GetShortcut()
-		return shortcut and shortcut:GetItem() or nil
+		local item = shortcut and shortcut:GetItem() or nil
+		-- a fresh object (stub.resolveClone) stands for the real one
+		local meta = item and getmetatable( item )
+		if meta and type( meta.__index ) == "table" and meta.__index._data then item = meta.__index end
+		return item
 	end
 	if view.slot.itemControl:IsVisible() then
 		return view.slot.itemControl:GetItem()
@@ -411,6 +433,155 @@ Boot( Save{ { name = "Raid", items = { Entry( MAIN, items.sword ) } } },
 	{ worn = { [MAIN] = items.axe }, bags = { [1] = items.sword } } )
 check( "main hand comes off first", StatusOf().takeOff and StatusOf().takeOff.slot, MAIN )
 
+-- both legendaries swap: a tracery on either can refuse the other, so both come off first.
+-- Most classes wear the legendary class item in the class slot.
+Boot( Save{ { name = "Raid", items = { Entry( MAIN, items.sword ), Entry( CLASS, items.staff ) } } },
+	{ class = CHAMPION, worn = { [MAIN] = items.axe, [CLASS] = items.rod }, bags = { [1] = items.sword, [2] = items.staff } } )
+check( "main hand off first", StatusOf().takeOff and StatusOf().takeOff.slot, MAIN )
+WARDROBE.Button.slot.frame.MouseClick( nil, { Button = Turbine.UI.MouseButton.Left } )
+Settle()
+check( "then the class item, before the sword goes on", StatusOf().takeOff and StatusOf().takeOff.slot, CLASS )
+check( "of the old class item", StatusOf().takeOff and StatusOf().takeOff.item, items.rod )
+WARDROBE.Button.slot.frame.MouseClick( nil, { Button = Turbine.UI.MouseButton.Left } )
+Settle()
+check( "both emptied", equipment.items[ MAIN ] == nil and equipment.items[ CLASS ] == nil, true )
+check( "then the sword", Click( WARDROBE.Button, MAIN ), items.sword )
+check( "then the class item", Click( WARDROBE.Button, CLASS ), items.staff )
+check( "legendaries complete", WARDROBE.IsComplete( StatusOf() ), true )
+
+-- the legendary class item on its own comes off first too
+Boot( Save{ { name = "Raid", items = { Entry( CLASS, items.staff ) } } },
+	{ class = CHAMPION, worn = { [CLASS] = items.rod }, bags = { [1] = items.staff } } )
+check( "class item off first", StatusOf().takeOff and StatusOf().takeOff.slot, CLASS )
+
+-- outside the hunter, the ranged slot holds no legendary: a bow there is just replaced
+Boot( Save{ { name = "Raid", items = { Entry( MAIN, items.sword ), Entry( RANGED, items.staff ) } } },
+	{ class = CHAMPION, worn = { [MAIN] = items.axe, [RANGED] = items.rod }, bags = { [1] = items.sword, [2] = items.staff } } )
+check( "main hand off", StatusOf().takeOff and StatusOf().takeOff.slot, MAIN )
+WARDROBE.Button.slot.frame.MouseClick( nil, { Button = Turbine.UI.MouseButton.Left } )
+Settle()
+check( "champion's bow stays on until replaced", StatusOf().takeOff, nil )
+check( "sword offered", ButtonItem( WARDROBE.Button ), items.sword )
+
+-- a hunter's second legendary is the bow in the ranged slot
+Boot( Save{ { name = "Raid", items = { Entry( MAIN, items.sword ), Entry( RANGED, items.staff ), Entry( CLASS, items.helm ) } } },
+	{ class = HUNTER, worn = { [MAIN] = items.axe, [RANGED] = items.rod, [CLASS] = items.armour },
+	  bags = { [1] = items.sword, [2] = items.staff, [3] = items.helm } } )
+check( "hunter: main hand off", StatusOf().takeOff and StatusOf().takeOff.slot, MAIN )
+WARDROBE.Button.slot.frame.MouseClick( nil, { Button = Turbine.UI.MouseButton.Left } )
+Settle()
+check( "hunter: then the bow", StatusOf().takeOff and StatusOf().takeOff.slot, RANGED )
+WARDROBE.Button.slot.frame.MouseClick( nil, { Button = Turbine.UI.MouseButton.Left } )
+Settle()
+check( "hunter: class slot is not a legendary", StatusOf().takeOff, nil )
+check( "hunter: sword offered", ButtonItem( WARDROBE.Button ), items.sword )
+
+-- only one legendary in the set: the other slot is left alone
+Boot( Save{ { name = "Raid", items = { Entry( MAIN, items.sword ) } } },
+	{ class = CHAMPION, worn = { [CLASS] = items.rod }, bags = { [1] = items.sword } } )
+check( "class item outside the set stays on", StatusOf().takeOff, nil )
+
+-- the set's class item already worn: nothing more comes off
+Boot( Save{ { name = "Raid", items = { Entry( MAIN, items.sword ), Entry( CLASS, items.staff ) } } },
+	{ class = CHAMPION, worn = { [CLASS] = items.staff }, bags = { [1] = items.sword } } )
+check( "own class item stays on", StatusOf().takeOff, nil )
+
+-- old and new legendaries with the same name. Live items carry no data, so by name alone the
+-- old worn pair counts as the set's and nothing is swapped - the set's pieces are flagged instead
+Boot( Save{ { name = "Tank", items = { Entry( MAIN, items.bonkM, true ), Entry( CLASS, items.bonkC, true ) } } },
+	{ class = CHAMPION, fromItem = false, bagsOnly = true,
+	  worn = { [MAIN] = items.oldBonkM, [CLASS] = items.oldBonkC }, bags = { [1] = items.bonkM, [2] = items.bonkC } } )
+check( "unlinked: both flagged", StatusOf().needsLink, 2 )
+WARDROBE.Window:Show()
+local mainCell
+for c = 1, #WARDROBE.Window.cells do
+	if WARDROBE.Window.cells[c].slot == MAIN then mainCell = WARDROBE.Window.cells[c] end
+end
+check( "unlinked: flagged in the window", mainCell.marker:IsVisible(), true )
+
+-- once each new piece is dragged onto its slot, its data tells the copies apart
+Boot( Save{ { name = "Tank", items = { Entry( MAIN, items.bonkM ), Entry( CLASS, items.bonkC ) } } },
+	{ class = CHAMPION, fromItem = false, bagsOnly = true,
+	  worn = { [MAIN] = items.oldBonkM, [CLASS] = items.oldBonkC }, bags = { [1] = items.bonkM, [2] = items.bonkC } } )
+check( "linked: new main hand is in the bags", StatusOf().bySlot[ MAIN ].state, "inBags" )
+check( "linked: new class item is in the bags", StatusOf().bySlot[ CLASS ].state, "inBags" )
+check( "linked: not flagged", StatusOf().needsLink, 0 )
+check( "linked: old main hand off first", StatusOf().takeOff and StatusOf().takeOff.item, items.oldBonkM )
+WARDROBE.Button.slot.frame.MouseClick( nil, { Button = Turbine.UI.MouseButton.Left } )
+Settle()
+check( "linked: then the old class item", StatusOf().takeOff and StatusOf().takeOff.item, items.oldBonkC )
+WARDROBE.Button.slot.frame.MouseClick( nil, { Button = Turbine.UI.MouseButton.Left } )
+Settle()
+check( "linked: both old ones in the bags", equipment.items[ MAIN ] == nil and equipment.items[ CLASS ] == nil, true )
+check( "linked: the new main hand goes on", Click( WARDROBE.Button, MAIN ), items.bonkM )
+check( "linked: main hand worn", StatusOf().bySlot[ MAIN ].state, "worn" )
+check( "linked: the new class item goes on", Click( WARDROBE.Button, CLASS ), items.bonkC )
+check( "linked: complete", WARDROBE.IsComplete( StatusOf() ), true )
+
+-- with the new pair on and the old pair in the bags, the set stays complete
+Boot( Save{ { name = "Tank", items = { Entry( MAIN, items.bonkM ), Entry( CLASS, items.bonkC ) } } },
+	{ class = CHAMPION, fromItem = false, bagsOnly = true,
+	  worn = { [MAIN] = items.bonkM, [CLASS] = items.bonkC }, bags = { [1] = items.oldBonkM, [2] = items.oldBonkC } } )
+check( "linked: worn pair is complete", WARDROBE.IsComplete( StatusOf() ), true )
+check( "a linked piece only uses its own copy", #StatusOf().bySlot[ MAIN ].entry.data > 0
+	and #WARDROBE.DataFor( StatusOf().bySlot[ MAIN ].entry ), 1 )
+
+-- Update from worn gear keeps the link of a piece whose copy is still worn
+WARDROBE.Window:Show()
+WARDROBE.Window.updateButton.Click()
+WARDROBE.Window.updateButton.Click()
+check( "update keeps the worn copy's link", select( 2, WARDROBE.FindEntry( WARDROBE.Settings.sets[1], MAIN ) ).data, items.bonkM._data )
+check( "and the set stays complete", WARDROBE.IsComplete( StatusOf() ), true )
+
+-- ... but not when the linked copy is in the bags: then the worn one is another copy
+Boot( Save{ { name = "Tank", items = { Entry( MAIN, items.bonkM ), Entry( CLASS, items.bonkC ) } } },
+	{ class = CHAMPION, fromItem = false, bagsOnly = true,
+	  worn = { [MAIN] = items.oldBonkM, [CLASS] = items.oldBonkC }, bags = { [1] = items.bonkM, [2] = items.bonkC } } )
+WARDROBE.Window:Show()
+WARDROBE.Window.updateButton.Click()
+WARDROBE.Window.updateButton.Click()
+check( "update drops a link whose copy is in the bags", select( 2, WARDROBE.FindEntry( WARDROBE.Settings.sets[1], MAIN ) ).data, "" )
+
+-- New from worn gear takes the only link of the name whose copy is not in the bags
+Boot( Save( {}, { links = { Bonk = { items.oldBonkM._data, items.bonkM._data } } } ),
+	{ class = CHAMPION, fromItem = false, bagsOnly = true,
+	  worn = { [MAIN] = items.bonkM }, bags = { [1] = items.oldBonkM } } )
+WARDROBE.Window:Show()
+WARDROBE.Window.newButton.Click()
+check( "new set: worn legendary gets its link", select( 2, WARDROBE.FindEntry( WARDROBE.Settings.sets[1], MAIN ) ).data, items.bonkM._data )
+check( "new set: main hand worn", StatusOf().bySlot[ MAIN ].state, "worn" )
+
+-- a drop on the equip button ties the copy to the set's piece of that name
+Boot( Save{ { name = "Tank", items = { Entry( MAIN, items.bonkM, true ) } } },
+	{ class = CHAMPION, fromItem = false, bagsOnly = true,
+	  worn = { [MAIN] = items.oldBonkM }, bags = { [1] = items.bonkM } } )
+check( "unlinked: old worn copy passes for the piece", StatusOf().bySlot[ MAIN ].state, "worn" )
+WARDROBE.Button.slot.quickslot:SetShortcut( stub.NewShortcut( 2, items.bonkM._data ) )
+WARDROBE.Button.slot.quickslot.ShortcutChanged()
+check( "button drop links the piece", WARDROBE.Settings.sets[1].items[1].data, items.bonkM._data )
+Settle()
+check( "now the new copy is found in the bags", StatusOf().bySlot[ MAIN ].state, "inBags" )
+
+-- as seen in game: link data resolves a worn item too. The new belt was dragged from the character
+-- panel, the old one is in the bags; the set must count the worn one, not take the old for its own.
+Boot( Save{ { name = "Tank", items = { Entry( CLASS, items.belt ) } } },
+	{ class = CHAMPION, fromItem = false, worn = { [CLASS] = items.belt }, bags = { [1] = items.oldBelt } } )
+check( "worn linked belt: worn", StatusOf().bySlot[ CLASS ].state, "worn" )
+check( "worn linked belt: complete", WARDROBE.IsComplete( StatusOf() ), true )
+
+-- ... also when the game hands out a fresh object: the details tell the copies apart
+Boot( Save{ { name = "Tank", items = { Entry( CLASS, items.belt ) } } },
+	{ class = CHAMPION, fromItem = false, clone = true, worn = { [CLASS] = items.belt }, bags = { [1] = items.oldBelt } } )
+check( "fresh object: worn", StatusOf().bySlot[ CLASS ].state, "worn" )
+check( "fresh object: complete", WARDROBE.IsComplete( StatusOf() ), true )
+
+-- and the other way round: the old belt worn, the new one in the bags, so the new one goes on
+Boot( Save{ { name = "Tank", items = { Entry( CLASS, items.belt ) } } },
+	{ class = CHAMPION, fromItem = false, clone = true, worn = { [CLASS] = items.oldBelt }, bags = { [1] = items.belt } } )
+check( "old belt worn: new one in the bags", StatusOf().bySlot[ CLASS ].state, "inBags" )
+check( "old belt worn: it comes off first", StatusOf().takeOff and StatusOf().takeOff.item, items.oldBelt )
+
+
 -- the left ring is not in the list: the game puts a new ring there anyway
 Boot( Save{ { name = "Ring", items = { Entry( RING1, items.ringA ) } } },
 	{ worn = { [RING1] = items.ringB }, bags = { [1] = items.ringA } } )
@@ -597,6 +768,10 @@ check( "drop links it", WARDROBE.Settings.links[ "Sword" ][1], SWORD )
 check( "now blocked (sword not carried)", WARDROBE.IsBlocked( StatusOf() ), true )
 check( "cell red", Cell( MAIN ).frame:GetBackColor(), WARDROBE.Colors.missing )
 check( "missing item drawn from its icon id", Cell( MAIN ).icon:GetBackground(), 205 )
+check( "with its stored background", Cell( MAIN ).art.background:GetBackground(), 9205 )
+check( "background kept on the entry", select( 2, WARDROBE.FindEntry( set, MAIN ) ).background, 9205 )
+check( "background survives the savefile",
+	WARDROBE.Normalise( WARDROBE.ConvertToEuro and WARDROBE.ConvertToEuro( WARDROBE.Settings ) or WARDROBE.Settings ).sets[1].items[ select( 1, WARDROBE.FindEntry( set, MAIN ) ) ].background, 9205 )
 check( "worn item drawn by the game", Cell( HEAD ).itemControl:GetItem(), items.helm )
 check( "and shown", Cell( HEAD ).itemControl:IsVisible(), true )
 check( "head cell green", Cell( HEAD ).frame:GetBackColor(), WARDROBE.Colors.worn )
@@ -754,11 +929,87 @@ check( "drag did not open the window", WARDROBE.Window:IsVisible(), false )
 area.MouseDown( nil, { Button = Turbine.UI.MouseButton.Left } )
 area.MouseUp( nil, { Button = Turbine.UI.MouseButton.Left } )
 check( "a click opens the window", WARDROBE.Window:IsVisible(), true )
+WARDROBE.Window.window.KeyDown( nil, { Action = 1 } )
+check( "another key leaves it open", WARDROBE.Window:IsVisible(), true )
+WARDROBE.Window.window.KeyDown( nil, { Action = Turbine.UI.Lotro.Action.Escape } )
+check( "escape closes it", WARDROBE.Window:IsVisible(), false )
+WARDROBE.Window:Show()
 
 WARDROBE.SetButtonVisible( false )
 check( "hidden", WARDROBE.Button.window:IsVisible(), false )
 check( "panel closed with it", WARDROBE.Button.panel:IsVisible(), false )
 check( "remembered", WARDROBE.Settings.button.visible, false )
+
+---------------------------------------------------------------------------------------------------
+section( "identical copies in different sets" )
+---------------------------------------------------------------------------------------------------
+
+-- each copy dragged onto its own set; A was worn when dragged. The game hands out fresh objects.
+Boot( Save( { { name = "One", items = { Entry( CLASS, items.twinA ) } }, { name = "Two", items = { Entry( CLASS, items.twinB ) } } },
+	{ links = { [ "Twin Belt" ] = { items.twinB._data, items.twinA._data } } } ),
+	{ class = CHAMPION, fromItem = false, clone = true, worn = { [CLASS] = items.twinA }, bags = { [1] = items.twinB } } )
+check( "unknown: both look worn", WARDROBE.State.statuses[2].bySlot[ CLASS ].state, "worn" )
+
+WARDROBE.Window:Show()
+Cell( CLASS ).box.DragDrop( nil, DropArgs( items.twinA._data ) )
+Settle()
+check( "drop from the worn slot remembers the copy", WARDROBE.Settings.worn[ CLASS ], items.twinA._data )
+check( "set One: worn", WARDROBE.State.statuses[1].bySlot[ CLASS ].state, "worn" )
+check( "set Two: its copy is in the bags", WARDROBE.State.statuses[2].bySlot[ CLASS ].state, "inBags" )
+
+-- then Two's copy dragged from the bags: A stays the worn one, B is in the bags
+WARDROBE.Select( 2 )
+Cell( CLASS ).box.DragDrop( nil, DropArgs( items.twinB._data ) )
+Settle()
+check( "bag drop keeps the worn copy", WARDROBE.Settings.worn[ CLASS ], items.twinA._data )
+check( "bag drop: said so", WARDROBE.lastDrop, "from the bags (another copy is worn)" )
+check( "bag drop: set Two in the bags", WARDROBE.State.statuses[2].bySlot[ CLASS ].state, "inBags" )
+check( "bag drop: set One worn", WARDROBE.State.statuses[1].bySlot[ CLASS ].state, "worn" )
+WARDROBE.Select( 1 )
+
+-- Wardrobe's button puts on Two's copy: now that one is known to be worn
+WARDROBE.Select( 2 )
+WARDROBE.Refresh( true )
+check( "One's copy comes off first", WARDROBE.State.statuses[2].takeOff and WARDROBE.State.statuses[2].takeOff.item, items.twinA )
+WARDROBE.Button.slot.frame.MouseClick( nil, { Button = Turbine.UI.MouseButton.Left } )
+Settle()
+check( "taken off: forgotten", WARDROBE.Settings.worn[ CLASS ], nil )
+check( "Two's copy goes on", Click( WARDROBE.Button, CLASS ), items.twinB )
+check( "remembered", WARDROBE.Settings.worn[ CLASS ], items.twinB._data )
+check( "set Two: complete", WARDROBE.IsComplete( WARDROBE.State.statuses[2] ), true )
+check( "set One: in the bags", WARDROBE.State.statuses[1].bySlot[ CLASS ].state, "inBags" )
+
+-- a swap by hand: the copy that went on is the only other linked one
+local from = backpack:IndexOf( items.twinA )
+backpack:Take( from )
+equipment:Equip( CLASS, items.twinA )
+backpack:Put( from, items.twinB )
+Settle()
+check( "hand swap: set Two in the bags", WARDROBE.State.statuses[2].bySlot[ CLASS ].state, "inBags" )
+check( "hand swap: the other copy", WARDROBE.Settings.worn[ CLASS ], items.twinA._data )
+check( "hand swap: set One worn", WARDROBE.State.statuses[1].bySlot[ CLASS ].state, "worn" )
+
+-- taking it off forgets it; and it survives the savefile
+check( "worn copy saved", WARDROBE.Normalise( stub.store.character.wardrobeSettings ).worn[ CLASS ], items.twinA._data )
+equipment:Equip( CLASS, nil )
+Settle()
+check( "emptied: forgotten", WARDROBE.Settings.worn[ CLASS ], nil )
+
+-- nothing remembered, but the drop hands out the source's own object: a drag from the bags is seen
+Boot( Save( { { name = "One", items = { Entry( CLASS, items.twinA ) } }, { name = "Two", items = {} } },
+	{ links = { [ "Twin Belt" ] = { items.twinA._data } } } ),
+	{ class = CHAMPION, fromItem = false, worn = { [CLASS] = items.twinA }, bags = { [1] = items.twinB } } )
+WARDROBE.Window:Show()
+WARDROBE.Select( 2 )
+Cell( CLASS ).box.DragDrop( nil, DropArgs( items.twinB._data ) )
+Settle()
+check( "same object in the bags: seen", WARDROBE.lastDrop, "from the bags" )
+check( "so the other linked copy is worn", WARDROBE.Settings.worn[ CLASS ], items.twinA._data )
+check( "set Two in the bags", WARDROBE.State.statuses[2].bySlot[ CLASS ].state, "inBags" )
+WARDROBE.Select( 1 )
+Cell( CLASS ).box.DragDrop( nil, DropArgs( items.twinA._data ) )
+check( "same object worn: seen", WARDROBE.lastDrop, "the worn one" )
+
 
 ---------------------------------------------------------------------------------------------------
 section( "savefile round trip" )

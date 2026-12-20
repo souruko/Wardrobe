@@ -74,6 +74,35 @@ function WARDROBE.ItemImages( item )
 
 end
 
+-- the layers a stored entry is drawn from when its item is not around: its saved background,
+-- quality frame and icon, as WARDROBE.ItemImages gives them. nil without an icon.
+function WARDROBE.EntryImages( entry )
+
+	if entry == nil or tonumber( entry.icon ) == nil then return nil end
+
+	return { background = tonumber( entry.background ), quality = tonumber( entry.quality ),
+		icon = tonumber( entry.icon ) }
+
+end
+
+-- copies an item's layers onto a stored entry; true when that changed it
+function WARDROBE.StoreEntryImages( entry, item )
+
+	local images = WARDROBE.ItemImages( item )
+	if images == nil then return false end
+
+	local changed = false
+	for _, name in ipairs( { "background", "quality", "icon" } ) do
+		if images[ name ] ~= nil and images[ name ] ~= entry[ name ] then
+			entry[ name ] = images[ name ]
+			changed = true
+		end
+	end
+
+	return changed
+
+end
+
 function WARDROBE.ItemIcon( item )
 
 	if item == nil then return nil end
@@ -125,12 +154,15 @@ function WARDROBE.EntryFromItem( slot, item )
 
 	if name == nil then return nil end
 
-	return {
+	local entry = {
 		slot = slot,
 		name = name,
 		data = WARDROBE.ItemData( item ),
 		icon = WARDROBE.ItemIcon( item ),
 	}
+	WARDROBE.StoreEntryImages( entry, item )
+
+	return entry
 
 end
 
@@ -155,12 +187,15 @@ function WARDROBE.EntryFromShortcut( slot, shortcut )
 
 	if not okItem then item = nil end
 
-	return {
+	local entry = {
 		slot = slot,
 		name = WARDROBE.ItemName( item ) or "?",
 		data = data,
 		icon = WARDROBE.ItemIcon( item ),
 	}
+	WARDROBE.StoreEntryImages( entry, item )
+
+	return entry
 
 end
 
@@ -198,8 +233,11 @@ function WARDROBE.Link( name, data )
 
 end
 
--- every data string that can put entry on: its own first, then the links for its name
+-- every data string that can put entry on: its own, if it has one - any other link of its name is
+-- another copy, such as the old legendary it replaced - else the links for its name
 function WARDROBE.DataFor( entry )
+
+	if WARDROBE.Instance( entry.data ) ~= nil then return { entry.data } end
 
 	local out, seen = {}, {}
 
