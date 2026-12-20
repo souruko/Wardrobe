@@ -247,9 +247,17 @@ function WARDROBE.EquipSlot.New( parent, left, top )
 
 		local entry = WARDROBE.EntryFromShortcut( 0, dropped )
 
-		if entry ~= nil and entry.name ~= "?" and WARDROBE.Link( entry.name, entry.data ) then
-			Turbine.Shell.WriteLine( "Wardrobe: linked " .. entry.name .. "." )
-			WARDROBE.Save()
+		if entry ~= nil and entry.name ~= "?" then
+			local set = WARDROBE.Settings.sets[ WARDROBE.Settings.selected ]
+			local fresh = WARDROBE.Link( entry.name, entry.data )
+			-- the set's piece of that name gets this exact copy, as a drop on its slot would give it
+			local piece = WARDROBE.AttachLink( set, entry.name, entry.data )
+			if piece ~= nil then
+				Turbine.Shell.WriteLine( "Wardrobe: " .. entry.name .. " linked to " .. WARDROBE.SlotLabel( piece.slot ) .. " of " .. set.name .. "." )
+			elseif fresh then
+				Turbine.Shell.WriteLine( "Wardrobe: linked " .. entry.name .. ". To tie it to a set's slot, drop it on that slot in the window." )
+			end
+			if fresh or piece ~= nil then WARDROBE.Save() end
 		end
 
 		self.data = nil
@@ -328,7 +336,7 @@ function WARDROBE.EquipSlot.New( parent, left, top )
 
 		if record == nil then return false end
 
-		return ShowArt( WARDROBE.ItemImages( record.candidate and record.candidate.item ) or tonumber( record.entry.icon ) )
+		return ShowArt( WARDROBE.ItemImages( record.candidate and record.candidate.item ) or WARDROBE.EntryImages( record.entry ) )
 
 	end
 
@@ -440,6 +448,13 @@ function WARDROBE.EquipSlot.New( parent, left, top )
 	-- an item went on. If it is the one on the button, take it off the button until the re-read, so a
 	-- quick second click cannot land on it. Live Items are compared by name: the event's Item need not
 	-- be the same Lua object as the one read from the bags.
+	-- the link data loaded on the quickslot, if item is the piece it was offering
+	function self:LoadedData( item )
+		if item == nil or self.entry == nil or self.data == nil or not quickslot:IsVisible() then return nil end
+		if WARDROBE.ItemName( item ) ~= self.entry.name then return nil end
+		return self.data
+	end
+
 	function self:Equipped( item )
 
 		self.equipChanged = true
@@ -510,6 +525,15 @@ function WARDROBE.ActiveText()
 
 end
 
+-- "Raid DPS (18/20)": a set's name and how much of it is on, for the hover panel's title bar
+function WARDROBE.WornCount( set, status )
+
+	if set == nil or status == nil then return "" end
+
+	return tostring( set.name ) .. " (" .. status.worn .. "/" .. status.total .. ")"
+
+end
+
 ---------------------------------------------------------------------------------------------------
 -- the on-screen button
 ---------------------------------------------------------------------------------------------------
@@ -518,9 +542,10 @@ end
 -- missing the button face shows how many, in red (orange: how many still need linking). Hovering
 -- the button or the name opens a panel beside the button:
 --
---   title     the selected set - drag it to move the button, click it to open the window
---   summary   what the button is doing, and the set being worn
+--   title     the selected set's name and how much of it is on -
+--             drag it to move the button, click it to open the window
 --   one row per set, with how much of it is on - click a row to make it the selected set
+--   summary   what the button is doing, and the set being worn
 --
 -- The panel is its own top-level window (a window clips its children) and closes a moment after the
 -- mouse has left both it and the button. That is polled rather than taken from MouseLeave, because
@@ -619,9 +644,8 @@ function WARDROBE.EquipButton.New()
 	end
 	self.openButton = openButton
 
-	local title   = Line( handle, 6, 3, PANEL_W - OPEN_W - 12, WARDROBE.Colors.text )
-	local summary = Line( panel, 6, LINE_H + 8, PANEL_W - 12, WARDROBE.Colors.text )
-	local active  = Line( panel, 6, 2 * LINE_H + 8, PANEL_W - 12, WARDROBE.Colors.dim )
+	local summary = Line( panel, 6, 0, PANEL_W - 12, WARDROBE.Colors.text )
+	local active  = Line( handle, 6, 3, PANEL_W - OPEN_W - 12, WARDROBE.Colors.text )
 	local hint    = Line( panel, 6, 0, PANEL_W - 12, WARDROBE.Colors.dim )
 
 	-- orange, only while the selected set has same-named pieces nobody has dragged on yet
@@ -629,7 +653,7 @@ function WARDROBE.EquipButton.New()
 	warning:SetVisible( false )
 	self.warning = warning
 
-	local ROWS_TOP = 3 * LINE_H + 14
+	local ROWS_TOP = LINE_H + 8   -- the set rows sit directly under the title
 
 	local function Place()
 		local settings = WARDROBE.Settings.button
@@ -681,10 +705,9 @@ function WARDROBE.EquipButton.New()
 		local set = sets[ selected ]
 		local status = set and state and state.statuses[ selected ] or nil
 
-		title:SetText( set and set.name or "Wardrobe" )
 		summary:SetText( set and WARDROBE.Summary( status ) or "No sets yet" )
 		summary:SetForeColor( WARDROBE.SummaryColor( status ) )
-		active:SetText( WARDROBE.ActiveText() )
+		active:SetText( WARDROBE.WornCount( set, status ) )
 
 		local y = ROWS_TOP
 
@@ -719,7 +742,11 @@ function WARDROBE.EquipButton.New()
 
 		end
 
-		-- below the set rows: same-named pieces of the selected set nobody has dragged on yet
+		-- under the set rows: what the button is doing
+		summary:SetTop( y + 2 )
+		y = y + LINE_H + 2
+
+		-- below that: same-named pieces of the selected set nobody has dragged on yet
 		local unlinked = #WARDROBE.UnlinkedDuplicates( set )
 		if unlinked > 0 then
 			warning:SetTop( y + 2 )
@@ -730,10 +757,17 @@ function WARDROBE.EquipButton.New()
 			warning:SetVisible( false )
 		end
 
-		hint:SetTop( y + 2 )
-		hint:SetText( #sets > 0 and "Click a set to pick it. Drag the title to move." or "Click Open to make a set." )
+		-- only with no sets: how to make one
+		if #sets == 0 then
+			hint:SetTop( y + 2 )
+			hint:SetText( "Click Open to make a set." )
+			hint:SetVisible( true )
+			y = y + LINE_H + 2
+		else
+			hint:SetVisible( false )
+		end
 
-		panel:SetHeight( y + LINE_H + 6 )
+		panel:SetHeight( y + 6 )
 		PlacePanel()
 
 	end

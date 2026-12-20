@@ -128,4 +128,5 @@ WARDROBE.Defaults = {
 	button   = { left = 0.5, top = 0.7, visible = true },
 	sets     = {},
 	links    = {},   -- [item name] = { data, ... } - see Match.lua
+	worn     = {},   -- [equipment slot] = data of the copy worn there - see Inventory.lua
 }

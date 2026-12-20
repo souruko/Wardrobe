@@ -50,7 +50,8 @@ Slot colours: green worn, yellow in bags, red missing, grey not part of the set.
 - **Links are optional.** `Shortcut( liveItem )` gives an empty shortcut, and real shortcut data only
   comes from a drag. Items dropped on Wardrobe are kept as `links[itemName] = { data, ... }` (up to
   4 copies, newest first). A linked piece goes on a `Quickslot` instead (`SetUseOnRightClick( true )`,
-  so it also takes a left-click), and its copies are tried in turn. The button moves to the next copy
+  so it also takes a left-click). A piece dragged onto its own slot uses only that copy; a piece
+  without data of its own tries the copies linked under its name in turn. The button moves to the next copy
   when the same piece is still due after an equip, or when a click changed nothing for 1.5 s.
 - Item art comes from `GetItemInfo():GetIconImageID()`. `Item:GetIconImageID()` drew blank. Cells
   draw a present item with a mouse-invisible `ItemControl`, and use the stored icon id only for a
@@ -69,8 +70,25 @@ Slot colours: green worn, yellow in bags, red missing, grey not part of the set.
   apart by name, so the set may take the old worn one for its own piece and swap nothing. When the
   player carries more items of a name than the set has pieces of it, an unlinked piece gets the
   orange warning. Once the piece is dragged onto its slot, its data is asked of the game
-  (`WARDROBE.LinkedBagItem`): a shortcut built from link data finds its item through the bags only,
-  so an item means that copy is in the bags and nothing means it is worn.
+  (`WARDROBE.LocateLinked`). `Shortcut( Item, data ):GetItem()` resolves a worn copy as well as a
+  bag one (seen in game with a class item dragged from the character panel), so the resolved item
+  is matched against the same-named items worn and carried: the same object first, else the only
+  one with the same details (`WARDROBE.Fingerprint`: quality, durability, wear state, art). If the
+  game resolves nothing, the copy is taken as worn. `/wardrobe debug` prints the details of the
+  legendary slots. A drop on the equip button links the copy to the selected set's piece of that
+  name, if only one piece has it. **Update from worn gear** keeps a piece's link while that copy is
+  the one worn in its slot, and **New from worn gear** gives a worn piece the only link of its name
+  that is worn there (`WARDROBE.KeepLinks`).
+- **Identical copies** (two equal class items, each in its own set) report the same details, and
+  link data resolves to a fresh object, so nothing read from the game says which is worn. Wardrobe
+  remembers it per slot (`settings.worn`): when its own button equips a linked copy; when a copy is
+  swapped for another of the same name (the one that went on is the only other linked copy); and
+  when a copy is dropped onto its own slot in the window while that slot wears the same name
+  (`WARDROBE.NoteDropped`). The drop does not say where it came from, so: the dragged Item being the
+  very object worn or in a bag slot decides, if the game hands out the source's own object; else a
+  different copy already remembered as worn means this one came from the bags; else the dropped
+  copy is taken as the worn one. The chat line after a drop says which. A worn item remembered as
+  another copy is never taken for a piece. Emptying the slot forgets it.
 - **Same-named pieces get a warning.** If two pieces of a set share a name (two equal earrings), the
   right-click route equips the first, and then the button can stay stuck until the mouse has been off
   it for a few seconds. That was seen in game, and neither a fresh ItemControl, holding the stale

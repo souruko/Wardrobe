@@ -133,6 +133,8 @@ function WARDROBE.Normalise( raw )
 						name = tostring( item.name ),
 						data = type( item.data ) == "string" and item.data or "",
 						icon = tonumber( item.icon ),
+						background = tonumber( item.background ),
+						quality = tonumber( item.quality ),
 					}
 
 				end
@@ -169,6 +171,18 @@ function WARDROBE.Normalise( raw )
 				end
 			end
 			if #clean > 0 then settings.links[ tostring( name ) ] = clean end
+		end
+	end
+
+	-- worn: [equipment slot] = the link data of the copy worn there (Inventory.lua)
+	settings.worn = {}
+
+	if type( raw.worn ) == "table" then
+		for slot, data in pairs( raw.worn ) do
+			slot = tonumber( slot )
+			if slot ~= nil and WARDROBE.SlotByIndex[ slot ] ~= nil and WARDROBE.Instance( data ) ~= nil then
+				settings.worn[ slot ] = data
+			end
 		end
 	end
 
@@ -225,6 +239,7 @@ function WARDROBE.Refresh( rescan )
 
 	if rescan or snapshot == nil then
 		snapshot = WARDROBE.Snapshot( WARDROBE.Equipment, WARDROBE.Backpack )
+		WARDROBE.CheckWorn( snapshot )
 	end
 
 	local statuses = {}
@@ -309,6 +324,15 @@ local function OnEquipped( sender, args )
 
 	local item = args and args.Item or nil
 
+	-- which copy went on: the one a Wardrobe button had loaded, if it was this piece
+	local data = nil
+	for _, holder in ipairs{ WARDROBE.Window, WARDROBE.Button } do
+		local loaded = holder and holder.slot and holder.slot:LoadedData( item ) or nil
+		if loaded ~= nil then data = loaded end
+	end
+	WARDROBE.NoteEquipped( args and tonumber( args.Index ), item, data )
+	WARDROBE.Save()
+
 	if WARDROBE.Window ~= nil then WARDROBE.Window.slot:Equipped( item ) end
 	if WARDROBE.Button ~= nil then WARDROBE.Button.slot:Equipped( item ) end
 
@@ -318,7 +342,10 @@ end
 
 local hooks = {
 	{ WARDROBE.Equipment, "ItemEquipped",   OnEquipped },
-	{ WARDROBE.Equipment, "ItemUnequipped", OnInventoryChanged },
+	{ WARDROBE.Equipment, "ItemUnequipped", function( sender, args )
+		WARDROBE.NoteUnequipped( args and tonumber( args.Index ) )
+		OnInventoryChanged()
+	end },
 	{ WARDROBE.Backpack,  "ItemAdded",      OnInventoryChanged },
 	{ WARDROBE.Backpack,  "ItemRemoved",    OnInventoryChanged },
 	{ WARDROBE.Backpack,  "ItemMoved",      OnInventoryChanged },
@@ -430,15 +457,22 @@ local function Debug()
 			local worn = WARDROBE.Equipment and WARDROBE.Equipment:GetItem( s )
 			local link = "-"
 			if record ~= nil then
-				if WARDROBE.Instance( record.entry.data ) == nil then
-					link = "not linked"
-				else
-					link = WARDROBE.LinkedBagItem( record.entry.data ) ~= nil and "linked, game finds it in the bags" or "linked, not in the bags"
+				local _, _, how = WARDROBE.LocateLinked( record.entry.data, record.entry.name, state.snapshot )
+				link = how
+				-- what tells the copies apart: the resolved item and every same-named one
+				if WARDROBE.Instance( record.entry.data ) ~= nil then
+					line( "    link resolves to: " .. tostring( WARDROBE.Fingerprint( WARDROBE.LinkedBagItem( record.entry.data ) ) ) )
+					for _, candidate in ipairs( state.snapshot and state.snapshot.pool or {} ) do
+						if candidate.name == record.entry.name then
+							line( "    " .. candidate.where .. " " .. candidate.index .. ": " .. tostring( WARDROBE.Fingerprint( candidate.item ) ) )
+						end
+					end
 				end
 			end
 			line( "  slot " .. s .. ": set " .. ( record and ( tostring( record.entry.name ) .. " (" .. tostring( record.state ) .. ")" ) or "-" )
 				.. ", worn " .. tostring( worn and WARDROBE.ItemName( worn ) ) .. ", " .. link )
 		end
+		line( "  last drop onto a worn slot: " .. tostring( WARDROBE.lastDrop ) )
 		line( "  next " .. tostring( selected.next and selected.next.entry.slot )
 			.. ", take off " .. tostring( selected.takeOff and selected.takeOff.slot ) )
 	end

@@ -40,8 +40,18 @@ local WIDTH      = RIGHT_X + RIGHT_W + PAD
 
 local CONFIRM_SECONDS = 3
 
-local function ClearIcon( icon )
-	pcall( function() icon:SetBackground( nil ) end )
+-- the stored art of a missing item: { background, quality, icon } layers, or nothing for nil
+local function ShowStoredArt( layers, images )
+	for name, layer in pairs( layers ) do
+		local id = images and tonumber( images[ name ] ) or nil
+		if id ~= nil then
+			pcall( function() layer:SetBackground( id ) end )
+			layer:SetVisible( true )
+		else
+			pcall( function() layer:SetBackground( nil ) end )
+			layer:SetVisible( false )
+		end
+	end
 end
 
 local function Text( parent, text, left, top, width, height, font )
@@ -98,6 +108,14 @@ function WARDROBE.SetWindow.New()
 	window:SetSize( WIDTH, 460 )
 	window:SetVisible( false )
 	self.window = window
+
+	-- Escape closes it, as it does the game's own windows
+	window:SetWantsKeyEvents( true )
+	window.KeyDown = function( _, args )
+		if args ~= nil and args.Action == Turbine.UI.Lotro.Action.Escape then
+			window:SetVisible( false )
+		end
+	end
 
 	do
 		local position = WARDROBE.Settings.window
@@ -168,7 +186,7 @@ function WARDROBE.SetWindow.New()
 
 		Disarm()
 
-		local items = WARDROBE.CaptureWorn( WARDROBE.Equipment )
+		local items = WARDROBE.KeepLinks( WARDROBE.CaptureWorn( WARDROBE.Equipment ), nil )
 		local sets = Sets()
 
 		sets[ #sets + 1 ] = { name = NewSetName(), items = items }
@@ -193,7 +211,8 @@ function WARDROBE.SetWindow.New()
 		end
 
 		Disarm()
-		set.items = WARDROBE.CaptureWorn( WARDROBE.Equipment )
+		-- dragged-on pieces keep their link while the same copy is still worn
+		set.items = WARDROBE.KeepLinks( WARDROBE.CaptureWorn( WARDROBE.Equipment ), set )
 		Changed()
 
 	end )
@@ -313,15 +332,28 @@ function WARDROBE.SetWindow.New()
 		frame:SetMouseVisible( false )
 		cell.frame = frame
 
-		local icon = Turbine.UI.Control()
-		icon:SetParent( frame )
-		icon:SetPosition( 4, 4 )
-		icon:SetSize( WARDROBE.IconSize, WARDROBE.IconSize )
-		icon:SetBackColor( WARDROBE.Colors.iconBg )
-		icon:SetMouseVisible( false )
-		-- a game icon has to blend with the dark backing, not punch through it (LootLogs/LootRow.lua)
-		icon:SetBlendMode( Turbine.UI.BlendMode.AlphaBlend )
-		cell.icon = icon
+		-- the dark backing and the stored art of a missing item are separate controls, as on the
+		-- equip button: an AlphaBlend picture on a control that also has a back colour drew nothing
+		-- in game. The art is the item's background, quality frame and icon, stacked in that order.
+		local backing = Turbine.UI.Control()
+		backing:SetParent( frame )
+		backing:SetPosition( 4, 4 )
+		backing:SetSize( WARDROBE.IconSize, WARDROBE.IconSize )
+		backing:SetBackColor( WARDROBE.Colors.iconBg )
+		backing:SetMouseVisible( false )
+
+		cell.art = {}
+		for _, name in ipairs( { "background", "quality", "icon" } ) do
+			local layer = Turbine.UI.Control()
+			layer:SetParent( backing )
+			layer:SetSize( WARDROBE.IconSize, WARDROBE.IconSize )
+			layer:SetMouseVisible( false )
+			-- a game icon has to blend with the dark backing, not punch through it (LootLogs/LootRow.lua)
+			layer:SetBlendMode( Turbine.UI.BlendMode.AlphaBlend )
+			layer:SetVisible( false )
+			cell.art[ name ] = layer
+		end
+		cell.icon = cell.art.icon
 
 		-- native size, centred: forcing an ItemControl smaller clips its art (ItemAssist/SlotWindow.lua).
 		-- Mouse-invisible, so the item can be neither dragged out of the cell nor used from it.
@@ -396,6 +428,15 @@ function WARDROBE.SetWindow.New()
 
 			WARDROBE.Link( entry.name, entry.data )
 			WARDROBE.SetEntry( set, entry )
+
+			-- if this slot wears an item of that name: is the dropped copy that one? (Inventory.lua)
+			local dropped = nil
+			pcall( function() dropped = shortcut:GetItem() end )
+			local which = WARDROBE.NoteDropped( index, entry, dropped )
+			WARDROBE.lastDrop = which
+
+			Turbine.Shell.WriteLine( "Wardrobe: " .. entry.name .. " linked to " .. WARDROBE.SlotLabel( index ) .. " of " .. set.name
+				.. ( which and ( " (" .. which .. ")" ) or "" ) .. "." )
 			Changed()
 
 		end
@@ -536,7 +577,7 @@ function WARDROBE.SetWindow.New()
 		if entry == nil then
 			cell.frame:SetBackColor( WARDROBE.Colors.none )
 			cell.itemControl:SetVisible( false )
-			ClearIcon( cell.icon )
+			ShowStoredArt( cell.art, nil )
 			cell.marker:SetVisible( false )
 			return false
 		end
@@ -554,26 +595,18 @@ function WARDROBE.SetWindow.New()
 
 		if live ~= nil then
 
-			ClearIcon( cell.icon )
+			ShowStoredArt( cell.art, nil )
 			cell.itemControl:SetItem( live )
 			cell.itemControl:SetVisible( true )
 
-			-- keep the stored icon right for when the item is not around
-			local icon = WARDROBE.ItemIcon( live )
-			if icon ~= nil and icon ~= entry.icon then
-				entry.icon = icon
-				repaired = true
-			end
+			-- keep the stored art right for when the item is not around
+			repaired = WARDROBE.StoreEntryImages( entry, live )
 
 		else
 
 			cell.itemControl:SetVisible( false )
 
-			if tonumber( entry.icon ) ~= nil then
-				pcall( function() cell.icon:SetBackground( tonumber( entry.icon ) ) end )
-			else
-				ClearIcon( cell.icon )
-			end
+			ShowStoredArt( cell.art, WARDROBE.EntryImages( entry ) )
 
 		end
 
@@ -792,6 +825,8 @@ function WARDROBE.SetWindow.New()
 		end
 		nameBox.TextChanged = nil
 		window.PositionChanged = nil
+		window.KeyDown = nil
+		window:SetWantsKeyEvents( false )
 		self.slot:Dispose()
 		window:SetVisible( false )
 		window:SetParent( nil )
