@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1
+
+Right after you equip a piece by right-clicking the equip button, the first set in its hover panel
+can be clicked again. Before, the button sat over the top of the panel and swallowed clicks on the
+title and the first set until you moved away.
+
 ## 0.1.0
 
 Swapping legendaries works properly now. When a set changes both your main-hand weapon and your

@@ -3,7 +3,7 @@
 	<Information>
 		<Name>Wardrobe</Name>
 		<Author>Souru</Author>
-		<Version>0.1.0</Version>
+		<Version>0.1.1</Version>
 		<Description>Save your gear as named sets and put a set back on with one button: it always holds the next missing piece. Warns instead when a piece is not in your bags. /wardrobe to open.</Description>
 	</Information>
 	<Package>Wardrobe.Main</Package>

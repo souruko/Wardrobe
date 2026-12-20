@@ -300,6 +300,7 @@ check( "quickslot still there to click", WARDROBE.Button.slot.finishSlot:IsVisib
 check( "icon above it, clicks pass through", WARDROBE.Button.slot.art:GetZOrder() > WARDROBE.Button.slot.finishSlot:GetZOrder()
 	and not WARDROBE.Button.slot.art:IsMouseVisible(), true )
 check( "icon survives the savefile", WARDROBE.Normalise( stub.store.character.wardrobeSettings ).sets[1].finish.images.icon, 201 )
+check( "hover panel draws above the button window", ( WARDROBE.Button.panel:GetZOrder() or 0 ) > ( WARDROBE.Button.window:GetZOrder() or 0 ), true )
 check( "its background layer too", WARDROBE.Button.slot.artLayers.background:GetBackground(), 9201 )
 check( "drawn in AlphaBlend", WARDROBE.Button.slot.artLayers.icon._blend, Turbine.UI.BlendMode.AlphaBlend )
 

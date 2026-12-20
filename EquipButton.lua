@@ -623,6 +623,12 @@ function WARDROBE.EquipButton.New()
 	panel:SetBackColor( Turbine.UI.Color( 0.85, 0.03, 0.03, 0.03 ) )
 	self.panel = panel
 
+	-- always above the button's window. That window is NAME_W wide, so its empty right side covers
+	-- the panel's top FRAME pixels (title and first set row). Right-clicking the button to equip
+	-- raises it, and without this its transparent area then swallowed clicks on the first row.
+	WARDROBE.ForceZOrder( window, 0 )
+	WARDROBE.ForceZOrder( panel, 1 )
+
 	-- the title is the drag handle and the way into the set window
 	local handle = Turbine.UI.Control()
 	handle:SetParent( panel )
