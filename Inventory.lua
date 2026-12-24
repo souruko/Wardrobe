@@ -722,29 +722,36 @@ function WARDROBE.Status( set, snapshot )
 			if candidate.where == "worn" then wornClaimed[ candidate.index ] = true end
 		end
 
-		-- the legendaries: the main hand and this class's class item slot. A tracery on one can
-		-- refuse the other, so when the set swaps both, both come off before either goes on.
+		-- the legendaries (the main hand and this class's class item slot) come off first only when
+		-- the player ticked "Unequip first" on the set's piece (entry.takeOffFirst, Gear tab). A
+		-- tracery on one can refuse the other, so every other ticked legendary of the set that is
+		-- still waiting in the bags is emptied too before either goes on.
 		local legendary = WARDROBE.LegendarySlots()
 		local isLegendary = {}
 		for g = 1, #legendary do isLegendary[ legendary[g] ] = true end
 
+		local function Ticked( s )
+			local record = status.bySlot[ s ]
+			return isLegendary[ s ] and record ~= nil and record.entry.takeOffFirst == true
+		end
+
 		local function Foreign( s )
 			local current = snapshot.worn[ s ]
-			if ( WARDROBE.TakeOffFirst[ s ] or isLegendary[ s ] ) and current ~= nil and not wornClaimed[ s ] then
+			if current ~= nil and not wornClaimed[ s ] then
 				return { slot = s, item = current, name = WARDROBE.ItemName( current ) or "?" }
 			end
 		end
 
-		-- the slot itself, and with a legendary the other legendary slot too, if the set's piece
-		-- for it is also still waiting in the bags
-		local group = isLegendary[ slot ] and legendary or { slot }
-
-		for g = 1, #group do
-			local s = group[g]
-			local record = status.bySlot[ s ]
-			if s == slot or ( record ~= nil and record.state == WARDROBE.STATE_BAGS ) then
-				status.takeOff = Foreign( s )
+		if WARDROBE.TakeOffFirst[ slot ] then
+			status.takeOff = Foreign( slot )
+		elseif Ticked( slot ) then
+			status.takeOff = Foreign( slot )
+			for g = 1, #legendary do
+				local s = legendary[g]
 				if status.takeOff ~= nil then break end
+				if s ~= slot and Ticked( s ) and status.bySlot[ s ].state == WARDROBE.STATE_BAGS then
+					status.takeOff = Foreign( s )
+				end
 			end
 		end
 
@@ -932,12 +939,14 @@ function WARDROBE.FindEntry( set, slot )
 end
 
 -- puts entry into its slot, replacing whatever the set had there; the slot keeps its storage mark
+-- and its "Unequip first" tick
 function WARDROBE.SetEntry( set, entry )
 
 	local i = WARDROBE.FindEntry( set, entry.slot )
 
 	if i ~= nil then
 		if set.items[i].store and entry.store == nil then entry.store = true end
+		if set.items[i].takeOffFirst and entry.takeOffFirst == nil then entry.takeOffFirst = true end
 		set.items[i] = entry
 	else
 		set.items[ #set.items + 1 ] = entry

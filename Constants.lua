@@ -7,7 +7,7 @@
 
 WARDROBE = {}
 
-WARDROBE.Version = "0.2.0"
+WARDROBE.Version = "0.3.0"
 
 WARDROBE.LocalPlayer = Turbine.Gameplay.LocalPlayer:GetInstance()
 
@@ -17,8 +17,8 @@ WARDROBE.ScreenWidth, WARDROBE.ScreenHeight = Turbine.UI.Display:GetSize()
 -- equipment slots
 ---------------------------------------------------------------------------------------------------
 -- index is the Turbine.Gameplay.Equipment value, which is also the index Equipment:GetItem takes.
--- Shield shares 17 with SecondaryWeapon and Instrument shares 18 with RangedWeapon. Bridle (21) is
--- missing from SSG's documentation but present in the client.
+-- Shield shares 17 with SecondaryWeapon and Instrument shares 18 with RangedWeapon. The Bridle (21)
+-- is not offered: a saved Bridle piece is dropped on load, as any unknown slot is (Main.lua Normalise).
 --
 -- area/pos lay the set window out like the game's character window: jewellery down the left,
 -- armour down the right, weapons and tools along the bottom. This is also the order a set is put on
@@ -42,7 +42,6 @@ WARDROBE.Slots = {
 	{ index = 4,  label = "Gloves",      area = "right",  pos = 5 },
 	{ index = 3,  label = "Legs",        area = "right",  pos = 6 },
 	{ index = 5,  label = "Boots",       area = "right",  pos = 7 },
-	{ index = 21, label = "Bridle",      area = "right",  pos = 8 },
 
 	{ index = 16, label = "Main hand",   area = "bottom", pos = 1 },
 	{ index = 17, label = "Off hand",    area = "bottom", pos = 2 },
@@ -61,15 +60,14 @@ end
 
 -- Slots whose current item has to come off before the set's piece goes on. With both of a pair
 -- full, a clicked earring, bracelet or ring goes into the left slot, so the right one is emptied first
--- and the new piece lands there. A legendary can be refused while another one is in the slot: the
--- main hand always holds one, and the class's legendary class item slot (WARDROBE.LegendarySlots)
--- is added at run time. Taking off is done by Lua (Backpack:PerformItemDrop), but only on a click
--- of the button, never by itself.
+-- and the new piece lands there. The legendary slots (WARDROBE.LegendarySlots) are not listed: their
+-- piece comes off first only when the player ticks "Unequip first" on it (entry.takeOffFirst).
+-- Taking off is done by Lua (Backpack:PerformItemDrop), but only on a click of the button, never
+-- by itself.
 WARDROBE.TakeOffFirst = {
 	[14] = true,   -- Earring 2
 	[9]  = true,   -- Bracelet 2
 	[12] = true,   -- Ring 2
-	[16] = true,   -- Main hand (legendary weapon)
 }
 
 -- Where each class wears its legendary class item. Most use the class slot; a Hunter's second
@@ -92,23 +90,58 @@ end
 ---------------------------------------------------------------------------------------------------
 -- colours (the four-argument form is alpha first)
 ---------------------------------------------------------------------------------------------------
+-- Solid only inside a window: a part-transparent back colour replaces what is behind it instead of
+-- blending, so a highlight showed the world through the window. Frame colours are the slot borders
+-- and the set rows' bars; the *Text twins are the brighter colours for words in the same state.
+---------------------------------------------------------------------------------------------------
+
+local function Hex( rgb, alpha )
+	local r = tonumber( string.sub( rgb, 1, 2 ), 16 ) / 255
+	local g = tonumber( string.sub( rgb, 3, 4 ), 16 ) / 255
+	local b = tonumber( string.sub( rgb, 5, 6 ), 16 ) / 255
+	return Turbine.UI.Color( alpha or 1, r, g, b )
+end
+
+WARDROBE.Hex = Hex
 
 WARDROBE.Colors = {
-	worn    = Turbine.UI.Color( 1, 0.25, 0.70, 0.25 ),
-	inBags  = Turbine.UI.Color( 1, 0.90, 0.72, 0.10 ),
-	missing = Turbine.UI.Color( 1, 0.85, 0.18, 0.18 ),
-	count   = Turbine.UI.Color( 1, 1.00, 0.30, 0.30 ),   -- piece counts: brighter than the red border
-	takeOff = Turbine.UI.Color( 1, 0.30, 0.55, 0.95 ),
-	link    = Turbine.UI.Color( 1, 0.95, 0.50, 0.10 ),   -- a same-named piece that needs dragging on
-	none    = Turbine.UI.Color( 1, 0.22, 0.22, 0.22 ),
-	iconBg  = Turbine.UI.Color( 1, 0.05, 0.05, 0.05 ),
-	-- solid: a part-transparent back colour replaces what is behind it instead of blending, so
-	-- the highlight showed the world through the window
-	selected = Turbine.UI.Color( 1, 0.47, 0.36, 0.10 ),
-	rowBg    = Turbine.UI.Color( 1, 0.12, 0.12, 0.12 ),
-	dim     = Turbine.UI.Color( 1, 0.65, 0.65, 0.65 ),
-	text    = Turbine.UI.Color( 1, 0.95, 0.92, 0.80 ),
+	worn        = Hex( "4C8F50" ),
+	inBags      = Hex( "E6B81A" ),
+	missing     = Hex( "E5484D" ),
+	takeOff     = Hex( "5B9BF5" ),
+	storing     = Hex( "3FB8AF" ),   -- the storing spinner beside a set's name
+	link        = Hex( "F2801A" ),   -- a same-named piece that needs dragging on
+	none        = Hex( "393939" ),   -- a slot that is not part of the set
+
+	wornText    = Hex( "86CF86" ),
+	inBagsText  = Hex( "F0C83C" ),
+	missingText = Hex( "FF8A84" ),
+	linkText    = Hex( "FFA45C" ),
+	storingText = Hex( "6FD6CE" ),
+	count       = Hex( "FF8A84" ),   -- piece counts on the equip button: brighter than the red border
+
+	text        = Hex( "F2EBCC" ),
+	dim         = Hex( "A9AEB8" ),
+
+	iconBg      = Hex( "0D0D0D" ),   -- behind item art
+	selected    = Hex( "46381A" ),   -- the selected set's row
+	rule        = Hex( "8C8F96" ),   -- the line under the tabs, the hover panel's border
+	panelBg     = Hex( "0E1014" ),   -- the window's centre panel
+	panelBorder = Hex( "33363C" ),
+	dropLine    = Hex( "F0E25A" ),   -- where a dragged set lands
+	titleBar    = Hex( "15171C" ),   -- the hover panel's title bar
+	hoverBg     = Hex( "060605" ),   -- the hover panel
+	tabOn       = Hex( "1E3C8C" ),
+	tabOff      = Hex( "121317" ),
+	tabTextOn   = Hex( "F2D26B" ),
+	tabTextOff  = Hex( "9C8A5C" ),
+	grip        = Hex( "6E727A" ),
 }
+
+-- the text colour of a slot state ("worn", "inBags", "missing")
+function WARDROBE.StateTextColor( state )
+	return WARDROBE.Colors[ tostring( state ) .. "Text" ] or WARDROBE.Colors.text
+end
 
 WARDROBE.SlotSize = 36   -- a stock quickslot
 WARDROBE.IconSize = 32   -- item art
@@ -120,6 +153,11 @@ WARDROBE.IconSize = 32   -- item art
 -- A slot that has no entry is not part of the set: it is never checked and never equipped.
 -- Positions are fractions of the screen, so a resolution change cannot strand a window off-screen.
 ---------------------------------------------------------------------------------------------------
+
+-- the pace of a store run, in seconds between two sends (Storage.lua). It is learned and saved.
+-- floorMax: no refusal is taken to mean anything slower than this is too fast (seen in game: refused
+-- at 0.4 s, fine at 1 s), so one odd refusal cannot slow every later run right down.
+WARDROBE.StorePaceLimits = { min = 0.3, start = 0.8, max = 3.0, floorMax = 1.5 }
 
 WARDROBE.Defaults = {
 	version  = 1,

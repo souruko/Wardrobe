@@ -172,6 +172,14 @@ local function NewControl( kind )
 	function c:GetVerticalScrollBar()       return self._vScroll end
 	function c:SetHorizontalScrollBar( bar ) self._hScroll = bar end
 
+	-- ScrollBar
+	function c:SetMinimum( v ) self._minimum = v end
+	function c:GetMinimum() return self._minimum or 0 end
+	function c:SetMaximum( v ) self._maximum = v end
+	function c:GetMaximum() return self._maximum or 0 end
+	function c:SetValue( v ) self._value = v end
+	function c:GetValue() return self._value or 0 end
+
 	return c
 
 end
@@ -449,6 +457,9 @@ function stub.Install( localPlayer, options )
 			GetGameTime = function() return stub.clock end,
 		},
 
+		-- Received is assigned (or made a handler list) by the plugin; stub.Chat( text ) fires it
+		Chat = {},
+
 		Shell = {
 			WriteLine   = function( text ) table.insert( stub.lines, tostring( text ) ) end,
 			IsCommand   = function( name )
@@ -606,6 +617,16 @@ end
 ---------------------------------------------------------------------------------------------------
 -- drive the fade driver's Update, the way the client would
 ---------------------------------------------------------------------------------------------------
+-- a chat line, as the game sends it to every Turbine.Chat.Received handler
+function stub.Chat( text, chatType )
+	local handlers = Turbine.Chat.Received
+	if handlers == nil then return end
+	if type( handlers ) == "function" then handlers = { handlers } end
+	for _, handler in ipairs( handlers ) do
+		handler( Turbine.Chat, { Message = text, ChatType = chatType or 1 } )
+	end
+end
+
 function stub.Tick( seconds )
 
 	stub.clock = stub.clock + ( seconds or 0.034 )

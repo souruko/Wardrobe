@@ -2,48 +2,67 @@
 
 Named equipment sets, put back on with one button.
 
-- **Sets.** A set is the item for some or all of your equipment slots. Make one from what you wear,
-  update it from what you wear, rename it, delete it.
-- **Editing.** Drag an item onto a slot of the paperdoll to set that slot. Right-click a slot to
-  take it out of the set, and the set then ignores that slot.
-- **Layout.** Like the character window: jewellery on the left, armour on the right, weapons and
-  tools along the bottom. Hover a slot to see its details in the middle.
-- **Taking off first.** Before a new piece goes into Earring 2, Bracelet 2, Ring 2 or a legendary
-  slot, a foreign item in that slot comes off. The button shows it in blue with **OFF**, and a click
-  puts it in the bags. This keeps rings out of the wrong slot and stops a legendary from being
-  refused. The legendary slots are the main hand and the class's legendary class item slot: the
-  class slot for most classes, the ranged slot for a Hunter. When the set swaps both legendaries,
-  both old ones come off before either new one goes on, since a tracery on one can refuse the other.
+The window (`/wardrobe`) is 820 x 640 and fixed:
+
+- **Sidebar.** Which set you are wearing the most of (`Wearing: Raid DPS (18/20)`), then one row
+  per set: name, `17/20` (or `3 missing` in red, green when complete) and a thin bar split green /
+  yellow / red by worn / in bags / missing. Click a row to select it, **drag a row** to reorder
+  (a gold line shows where it lands). More than ten sets scroll. Under the list: **New from worn
+  gear**, the selected set's **Store** button with a note, and **Show on-screen button**.
+- **Header.** The selected set's equip button, its name, a headline (`3 to equip`, `3 missing`,
+  `Everything is on`, `Empty set`), one line on what to do next, and the worn / in bags / missing
+  counts.
+- **Gear tab.** The slots where the character panel has them: jewellery on the left, armour on the
+  right, weapons and tools along the bottom, with the slot label and item name beside each. A piece
+  not worn reads `Ring 2 · in bags` or `Chest · missing` in that colour. Drag an item onto a slot to
+  set it; right-click a slot to take it out of the set. The centre panel shows the hovered slot, or
+  else what to fetch first, what goes on next, or that the set is complete.
+- **Storage tab.** The same grid with a tick box per piece (clicking the slot ticks it too), and the
+  set's shared storage chest, picked from a dropdown in the centre panel.
+- **Manage tab.** Name, Update from worn gear, Reset to weapon (the complete button), Delete set.
+  Update and Delete ask for a second click.
+
+Slot frames: green worn, yellow in bags, red missing (faded art), orange `!` needs linking, grey
+not part of the set.
+
+How sets work:
+
 - **Equipping.** The equip button always holds the next piece of the selected set that is in your
   bags. **Right-click it**, as you would in the bags, and the piece goes on and the button moves to
-  the following one. A red count in its corner says how many are left.
-- **Complete.** Once the set is fully on, the button gets a green frame and
-  shows the main weapon's picture. Drop anything on it to turn it into a quickslot holding that.
-  Each set keeps its own, and **Reset complete button** goes back to the picture.
+  the following one. A count in its corner says how many are left.
+- **Taking off first.** Before a new piece goes into Earring 2, Bracelet 2 or Ring 2, a foreign
+  item in that slot comes off. The button shows that item with a blue **OFF** tag, and a click puts
+  it in the bags. This keeps rings out of the wrong slot. A legendary is simply swapped, unless you
+  tick **Unequip first** under it on the Gear tab: then the old one comes off first, for when the
+  game refuses the new one while it is on. The legendary slots are the main hand and the class's
+  legendary class item slot: the class slot for most classes, the ranged slot for a Hunter. With
+  both legendaries ticked, both old ones come off before either new one goes on, since a tracery on
+  one can refuse the other. The tick is kept per piece and survives Update and a new drop.
+- **Complete.** Once the set is fully on, the button gets a green frame and shows the main weapon's
+  picture. Drop anything on it to turn it into a quickslot holding that. Each set keeps its own, and
+  **Reset to weapon** goes back to the picture.
 - **Missing pieces.** If any piece is neither worn nor in the bags, the set is blocked. The button
-  equips nothing and shows the number of missing pieces in red, and the window lists them.
-- **Active set.** The window title and the hover panel show which set you are wearing the most of,
-  e.g. `Wearing: Raid DPS (18/20)`.
+  equips nothing and shows the number of missing pieces in red, and the centre panel lists them.
 - **On-screen button.** The equip slot with the selected set's name above it: green once the set
-  is fully on, grey otherwise. Hovering either opens a panel with the set's status and one row per
-  set: click a row to switch sets. Drag the panel's title to move the button, and click the title to
-  open the window.
-
-- **Shared storage.** Tick the box beside a slot to mark that piece for storing, and pick the set's
-  chest in the left column. At a vault-keeper with the shared storage open, **Store ticked pieces**
-  moves every ticked piece, worn or in your bags, into that chest. A ticked piece has
-  to be dragged onto its slot once (it gets the orange corner until then); unticked pieces are never
-  asked for that. Taking pieces back out is up to you - a plugin cannot do it - but the list of
-  missing pieces names the chest each one is in, as last seen with the storage open.
-
-Slot colours: green worn, yellow in bags, red missing, grey not part of the set.
+  is fully on, grey otherwise. Hovering either opens a menu with the headline and one row per set:
+  click a row to switch sets. While the shared storage is open it also has the Store button. Drag
+  the menu's title bar to move the button, and click it to open the window.
+- **Shared storage.** Tick pieces on the Storage tab and pick the set's chest there. At a
+  vault-keeper with the shared storage open, **Store** (in the sidebar or the on-screen menu) moves
+  every ticked piece, worn or in your bags, into that chest, and says how many a click will move.
+  While it runs, the set's row (in the window and the on-screen menu) shows a spinner beside the name
+  and `2 / 5` for the count, and the Store button turns into **Stop storing**. The equip button stays
+  the selected set's own, so another set can be put on meanwhile. A
+  ticked piece has to be dragged onto its slot once (it gets the orange `!` until then); unticked
+  pieces are never asked for that. Taking pieces back out is up to you - a plugin cannot do it - but
+  the centre panel names the chest each missing piece is in, as last seen with the storage open.
 
 ## Commands
 
 | Command | Does |
 |---|---|
 | `/wardrobe` | open / close the set window |
-| `/wardrobe button` | show / hide the floating equip button |
+| `/wardrobe button` | show / hide the on-screen equip button |
 | `/wardrobe debug` | print what the client reports for your gear and bags |
 | `/wardrobe storage` | print the shared storage chests, what Store would move, and where missing pieces are |
 | `/wardrobe unlink` | forget the items dropped on Wardrobe (see "links" below) |
@@ -119,10 +138,26 @@ Slot colours: green worn, yellow in bags, red missing, grey not part of the set.
   and its frame click runs `WARDROBE.TakeOff`, which is `Backpack:PerformItemDrop` into the first
   free bag slot. That needs no link. It never runs without a click.
 - **Storing** (`Storage.lua`) is `SharedStorage:PerformShortcutDrop( shortcut, chest, false )` with a
-  shortcut rebuilt from link data, one piece a second. The server refuses faster moves ("Too many
-  requests, slow down." after 3-4 at 0.4 s, seen in game) and says so only in chat, so each piece is
-  checked gone before the next; a refused one is sent again after 4 s (3 sends at most) and the rest
-  of the run goes every 2 s. A last re-read reports pieces still worn or carried. That is why a ticked piece needs a link (`WARDROBE.StoreNeedsLink`): its own data, or a link
+  shortcut rebuilt from link data. The server refuses fast moves ("Too many requests, slow down."
+  after 3-4 at 0.4 s, seen in game) and says so only in chat, and a move sent while the last is still
+  on its way fails too. So a run sends one piece and waits until it has arrived before the next:
+  gone from the character, and `Bank:GetCount()` up, `ItemAdded` seen, or gone for 0.5 s (the count
+  can come late, and a piece only leaves once the server took it). Checked every 0.2 s and on
+  `ItemAdded`. Sends also keep a learned gap, `settings.storePace = { gap, floor }`: each clean move
+  tries the next 0.1 s sooner, never at or below `floor`, the fastest spacing refused. Only the chat
+  line (`Turbine.Chat.Received`, `WARDROBE.OnStoreChat`) slows it: the floor rises to the refused
+  spacing, but at most 1.5 s (a refusal after a long pause says nothing about spacing), the gap
+  stretches by 1.5 and the piece goes again after 3 s. A run without a refusal lowers the floor by
+  15 %. No arrival within 6 s resends the piece but leaves the pace alone: that is lag. (Counting it
+  as a refusal ratcheted the pace up to its 6 s cap in game; a saved floor above 1.5 s is dropped
+  on load.) 3 sends at most per piece. When the client throws instead
+  ("Failed to get the item to deposit."), nothing went out: the piece is tried again after 3 s without
+  touching the pace, and nothing is said unless the final report names it. `WARDROBE.CancelStore`
+  sends nothing more, keeps a piece already on its way in the report, and finishes after 1 s. The
+  run follows its set by identity, not index, so reordering sets meanwhile is safe; deleting the set
+  stops the run. The row spinner (`EquipButton.lua`) is eight 2 px dots stepped by one `spin` timer
+  while `WARDROBE.Storing` is set. A last re-read reports pieces still
+  worn or carried. That is why a ticked piece needs a link (`WARDROBE.StoreNeedsLink`): its own data, or a link
   of its name that `LocateLinked` resolves to the bag item the set counts. Chest names are read only
   while the storage is open (`IsAvailableChanged`, `ChestNameChanged`, `ItemsRefreshed`) and kept in
   `settings.chests`. The API does not say whether chest indices start at 0 or 1: `ReadChests` takes
@@ -140,4 +175,24 @@ Slot colours: green worn, yellow in bags, red missing, grey not part of the set.
   Otherwise copies in other chests are narrowed down by the piece's stored art (background, quality
   frame, icon); if that does not single one out, every candidate chest is named ("Gear or Raid")
   rather than guessing.
+- **The window** (`SetWindow.lua`) is drawn from plain controls with solid back colours, plus
+  `Lotro.Window`, `Lotro.Button`, `Lotro.CheckBox`, `Lotro.TextBox`, `Lotro.ScrollBar` and
+  `ItemControl`. The character panel's empty-slot pictures and tab art are not used: their image ids
+  are not known. The dat maps those art names only to internal `0x10xxxxxx` enum values, not to the
+  `0x41xxxxxx` ids `SetBackground` takes. An empty slot is the dark backing, and the tabs are back
+  colours. Labels cannot measure text, so the headline beside the set name and the header counts
+  are placed by estimated glyph widths.
+- **Set rows** (`WARDROBE.SetRow` in `EquipButton.lua`) are shared by the window and the on-screen
+  menu. The window keeps a fixed pool of ten and reuses it on every render, because a bag event
+  during a drag would otherwise destroy the row holding the mouse. A press moving under 4 px is a
+  click; past that the target is the start row plus the distance over the row height, rounded and
+  clamped, and `WARDROBE.MoveSetTo( from, to )` moves it on release, keeping the selected set
+  selected.
+- **The chest dropdown** is built by hand; the API has no dropdown control. Its list hangs on the
+  window rather than the centre panel, so the panel cannot clip it, at z-order 201 above a
+  see-through, window-sized catcher (200) that closes it on a click elsewhere. Twelve rows show; a
+  longer list scrolls by wheel or scroll bar, and opens with the set's chest in view. A pick is
+  `WARDROBE.PickChest( set, i )`. It stays shut with fewer than two known chests.
+- **The Store button's** text, state and note come from one function, `WARDROBE.StoreButtonState`
+  (`Storage.lua`), for both buttons. Its number is `#StorePlan(...).moves`: what a click would move.
 - Offline tests: `cd Wardrobe && sh tests/run_all.sh` (English and German/French client).

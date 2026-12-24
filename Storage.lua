@@ -7,10 +7,23 @@
 -- too, as dragging a piece from the character panel into the vault does.
 --
 -- The server refuses moves sent too fast ("Too many requests, slow down." after 3-4 at 0.4 s, seen
--- in game), and says so only in chat. So one piece goes every STEP seconds, and before the next one
--- the bags and equipment are read again: a piece still there was refused. It is sent again after
--- RETRY_WAIT, up to MAX_TRIES times, and the rest of the run goes at SLOW_STEP.
---
+-- in game), and says so only in chat. A refused move leaves the piece where it was, and a move sent
+-- while the one before is still on its way fails as well. So a run sends one piece, waits until it
+-- has arrived (gone from the character and the storage's count up by one), and only then sends the
+-- next - never two on the way at once. Between two sends it also keeps the learned pace
+-- (settings.storePace = { gap, floor }):
+--   * every piece that goes through tries the next PROBE seconds sooner, but never at or below the
+--     floor, the fastest spacing the server has refused;
+--   * "Too many requests" in chat (WARDROBE.OnStoreChat) raises the floor to the spacing just
+--     refused (at most limits.floorMax: a refusal after a long pause says nothing about spacing),
+--     slows the gap down, and the piece goes again after REFUSED_WAIT;
+--   * a run without a refusal lowers the floor by FLOOR_DECAY, so an odd refusal wears off.
+-- Only the chat line slows the pace. A piece that neither arrives nor is refused within
+-- CONFIRM_TIMEOUT is sent again, but that is lag, not a refusal, and the pace is left alone.
+-- "Arrived" is: gone from the character, and the storage's count up or ItemAdded seen - or gone for
+-- LEFT_GRACE, since the game may report the count late and a piece only leaves once the server took
+-- it. After MAX_TRIES sends a piece is given up and reported.
+
 -- The game only lets Lua move an item into a bank through Bank:PerformShortcutDrop, which wants a
 -- shortcut holding the item's data - and that data only comes from a drag (Match.lua). So a marked
 -- piece needs a link: its own data, or one link of its name the game resolves to the very item
@@ -26,13 +39,17 @@
 -- 0 .. count-1, else 1 .. count. /wardrobe debug prints the raw answers.
 ---------------------------------------------------------------------------------------------------
 
-local STEP = 1.0          -- seconds between two moves
-local SLOW_STEP = 2.0     -- between two moves once the server has refused one
-local RETRY_WAIT = 4.0    -- before a refused piece is sent again
-local MAX_TRIES = 3       -- sends per piece before it is given up (and reported)
-local CHECK_DELAY = 1.0   -- after the last move: which pieces actually went
+local PROBE = 0.1            -- each piece that goes through tries the next this much sooner
+local POLL = 0.2             -- how often a piece on its way is checked
+local CONFIRM_TIMEOUT = 6.0  -- a piece neither arrived nor refused by then counts as refused
+local REFUSED_WAIT = 3.0     -- after a refusal, before the piece goes again
+local SLOW_FACTOR = 1.5      -- a refusal stretches the gap by this much
+local MAX_TRIES = 3          -- sends per piece before it is given up (and reported)
+local LEFT_GRACE = 0.5       -- gone from the character this long counts as arrived
+local FLOOR_DECAY = 0.85     -- a run without a refusal lowers the floor by this factor
+local CHECK_DELAY = 1.0      -- after the last move: which pieces actually went
 
-WARDROBE.Storing = nil    -- { setIndex, done, total } while a store run is going
+WARDROBE.Storing = nil    -- { set, done, total, entry, waiting, cancelled } while a store run is going
 
 function WARDROBE.SharedStorage()
 
@@ -146,17 +163,14 @@ function WARDROBE.SetChest( set )
 
 end
 
--- steps the set's chest through the known ones
-function WARDROBE.CycleChest( set, delta )
+-- gives the set the i-th known chest (the chest dropdown's pick)
+function WARDROBE.PickChest( set, i )
 
 	local chests = WARDROBE.Settings.chests or {}
-	if set == nil or #chests == 0 then return end
+	if set == nil or chests[ i ] == nil then return end
 
-	local _, at = WARDROBE.SetChest( set )
-	local next_ = ( ( at - 1 + delta ) % #chests ) + 1
-
-	set.chest = chests[ next_ ].index
-	set.chestName = chests[ next_ ].name
+	set.chest = chests[ i ].index
+	set.chestName = chests[ i ].name
 
 end
 
@@ -241,6 +255,67 @@ function WARDROBE.StorePlan( set, status, snapshot )
 	end
 
 	return plan
+
+end
+
+---------------------------------------------------------------------------------------------------
+-- the Store button: one answer for the window's sidebar and the on-screen panel
+---------------------------------------------------------------------------------------------------
+
+local function PieceCount( n ) return n .. ( n == 1 and " piece" or " pieces" ) end
+
+-- { text, enabled, note, noteColor } for the Store button of set setIndex. The number is what a
+-- click would move: ticked pieces that are worn or in the bags and that Wardrobe can name exactly.
+function WARDROBE.StoreButtonState( setIndex )
+
+	local set = WARDROBE.Settings.sets[ setIndex ]
+	local state = WARDROBE.State
+	local status = set and state and state.statuses[ setIndex ] or nil
+	local moves = #WARDROBE.StorePlan( set, status, state and state.snapshot ).moves
+	local marked, noLink = WARDROBE.StoreCounts( set )
+	local open = WARDROBE.StorageOpen()
+	local chest = WARDROBE.SetChest( set )
+	local storing = WARDROBE.Storing
+
+	local out = { noteColor = WARDROBE.Colors.dim }
+
+	if storing ~= nil and storing.cancelled then
+		out.text = "Stopping..."
+	elseif storing ~= nil then
+		out.text = "Stop storing (" .. storing.done .. " / " .. storing.total .. ")"
+	elseif moves > 0 then
+		out.text = "Store " .. PieceCount( moves )
+	else
+		out.text = "Store pieces"
+	end
+
+	-- while a run goes the button stops it
+	if storing ~= nil then
+		out.enabled = not storing.cancelled
+	else
+		out.enabled = open and chest ~= nil and moves > 0
+	end
+
+	if storing ~= nil and storing.waiting then
+		out.note = "The server asked to slow down. Waiting a moment, then going slower."
+	elseif storing ~= nil and storing.set ~= nil then
+		out.note = ( storing.cancelled and "Stopping " or "Storing " ) .. tostring( storing.set.name ) .. "."
+	elseif noLink > 0 then
+		out.note = PieceCount( noLink ) .. " not linked: drag each onto its slot once."
+		out.noteColor = WARDROBE.Colors.linkText
+	elseif marked == 0 then
+		out.note = "Tick pieces in the Storage tab."
+	elseif moves == 0 then
+		out.note = "No ticked piece is on you."
+	elseif not open then
+		out.note = "Open shared storage at a vault-keeper."
+	elseif chest == nil then
+		out.note = "The shared storage reports no chests."
+	else
+		out.note = "Into chest " .. chest.name .. "."
+	end
+
+	return out
 
 end
 
@@ -385,46 +460,119 @@ local function Say( text ) Turbine.Shell.WriteLine( "Wardrobe: " .. text ) end
 
 local function Pieces( n ) return n .. ( n == 1 and " piece" or " pieces" ) end
 
--- the record of entry in set setIndex after a fresh read
-local function Reread( setIndex, entry )
+-- where set is in the list now: the player may reorder or delete sets while a run goes
+local function IndexOf( set )
+	for i, other in ipairs( WARDROBE.Settings.sets ) do
+		if other == set then return i end
+	end
+	return nil
+end
+
+-- the record of entry in set after a fresh read
+local function Reread( set, entry )
 	WARDROBE.Refresh( true )
-	local status = WARDROBE.State and WARDROBE.State.statuses[ setIndex ] or nil
+	local setIndex = IndexOf( set )
+	local status = setIndex and WARDROBE.State and WARDROBE.State.statuses[ setIndex ] or nil
 	local record = status and status.bySlot[ entry.slot ] or nil
 	if record ~= nil and record.entry ~= entry then return nil end
 	return record
 end
 
---[[ Runs moves for set setIndex. job = {
+-- the learned pace between two sends (settings.storePace)
+function WARDROBE.StorePace()
+	local limits = WARDROBE.StorePaceLimits
+	local pace = WARDROBE.Settings.storePace
+	if type( pace ) ~= "table" then
+		pace = {}
+		WARDROBE.Settings.storePace = pace
+	end
+	pace.gap = tonumber( pace.gap ) or limits.start
+	return pace
+end
+
+-- the run going now, for the chat and storage events (Main.lua hooks)
+local current = nil
+
+-- "Too many requests, slow down." while a piece is on its way: it was refused
+function WARDROBE.OnStoreChat( args )
+	if current == nil or args == nil then return end
+	local message = tostring( args.Message or "" ):lower()
+	if message:find( "too many requests", 1, true ) or message:find( "slow down", 1, true ) then
+		current.Refused()
+	end
+end
+
+-- stops the store run going now, if any (the Store buttons and the equip button while storing)
+function WARDROBE.CancelStore()
+	if current ~= nil then current.Cancel() end
+end
+
+-- an item arrived in the shared storage: check the piece on its way at once
+function WARDROBE.OnStoreArrived()
+	if current ~= nil then current.Arrived() end
+end
+
+-- the pace in hundredths of a second: it is saved, and the euro client saves numbers as text
+local function Round( seconds ) return math.floor( seconds * 100 + 0.5 ) / 100 end
+
+local function StorageCount()
+	local storage = WARDROBE.SharedStorage()
+	local ok, count = pcall( function() return storage:GetCount() end )
+	return ok and tonumber( count ) or nil
+end
+
+--[[ Runs moves for set setIndex (followed by identity once started). job = {
 	  kind    "store", for the window
-	  send    function( move ) - sends one move; false when it cannot be sent at all (stops the run)
-	  went    function( record ) - true when the move is done (record nil: the piece left the set)
+	  send    function( move ) - sends one move; false when it cannot be sent at all (stops the run),
+	          "failed" when the client would not take it this time (tried again, quietly)
+	  went    function( record ) - true when the piece has left the character
 	  done    text after the count, e.g. "stored in Raid"
 	  stuck   text before the names of pieces that did not move
 	} ]]
 local function Run( setIndex, moves, job )
 
-	WARDROBE.Storing = { setIndex = setIndex, kind = job.kind, done = 0, total = #moves }
+	-- followed by identity from here on: the set's index can change while the run goes
+	local set = WARDROBE.Settings.sets[ setIndex ]
 
-	local index, tries, waited, step = 1, 0, false, STEP
-	local Step
+	local limits = WARDROBE.StorePaceLimits
+	local pace = WARDROBE.StorePace()
+	local Now = Turbine.Engine.GetGameTime
 
-	local function Next( seconds )
-		WARDROBE.Redraw( "window" )
-		WARDROBE.After( "store", seconds, Step )
-	end
+	WARDROBE.Storing = { set = set, kind = job.kind, done = 0, total = #moves }
+	if WARDROBE.StartSpinner ~= nil then WARDROBE.StartSpinner() end
+
+	local index, tries = 1, 0
+	local lastSend = nil         -- game time of the last send
+	local sentGap = nil          -- the spacing the piece on its way was sent at
+	local sentAt, countBefore = nil, nil
+	local awaiting = false       -- a piece is on its way
+	local refused = false
+	local arrivedSeen = false    -- ItemAdded since the last send
+	local leftAt = nil           -- when the piece on its way was first seen gone from the character
+	local anyRefusal = false     -- this run was refused at least once
+	local SendCurrent, Check
 
 	local function Finish()
 
+		current = nil
 		WARDROBE.Storing = nil
+
+		-- no refusal this run: the floor wears off a little
+		local floor = tonumber( pace.floor )
+		if floor ~= nil and not anyRefusal then
+			floor = Round( floor * FLOOR_DECAY )
+			pace.floor = floor >= limits.min and floor or nil
+		end
+		WARDROBE.Save()          -- the pace
 
 		local stuck = {}
 
 		for _, move in ipairs( moves ) do
-			local record = Reread( setIndex, move.entry )
+			local record = Reread( set, move.entry )
 			if record ~= nil and not job.went( record ) then stuck[ #stuck + 1 ] = move.entry.name end
 		end
 
-		WARDROBE.Redraw( "window" )
+		WARDROBE.Redraw()
 
 		if #moves - #stuck > 0 then Say( Pieces( #moves - #stuck ) .. " " .. job.done .. "." ) end
 		if #stuck > 0 then Say( job.stuck .. ": " .. table.concat( stuck, ", " ) .. "." ) end
@@ -433,55 +581,149 @@ local function Run( setIndex, moves, job )
 
 	local function Stop( text )
 		if text ~= nil then Say( text ) end
+		awaiting = false
 		while #moves >= index do table.remove( moves ) end
-		WARDROBE.After( "storeCheck", CHECK_DELAY, Finish )
+		WARDROBE.After( "store", CHECK_DELAY, Finish )
 	end
 
-	local function Send( move )
-		tries = tries + 1
-		return job.send( move ) ~= false
+	-- the player stopped the run: nothing more is sent; a piece on its way still counts
+	local function Cancel()
+		if WARDROBE.Storing.cancelled then return end
+		WARDROBE.Storing.cancelled = true
+		WARDROBE.Storing.waiting = nil
+		local keep = awaiting and index or index - 1
+		while #moves > keep do table.remove( moves ) end
+		awaiting = false
+		Say( "storing stopped." )
+		WARDROBE.Redraw()
+		WARDROBE.After( "store", CHECK_DELAY, Finish )
 	end
 
-	Step = function()
+	local function Advance()
+		index, tries = index + 1, 0
+		WARDROBE.Storing.done = index - 1
+		WARDROBE.Storing.waiting = nil
+	end
+
+	SendCurrent = function()
 
 		local move = moves[ index ]
-
-		-- the piece sent last: did it go?
-		if move ~= nil and tries > 0 then
-
-			local record = Reread( setIndex, move.entry )
-
-			if record == nil or job.went( record ) or tries >= MAX_TRIES then
-				-- gone, or given up (Finish reports it)
-				index, tries, waited = index + 1, 0, false
-				WARDROBE.Storing.done = index - 1
-				WARDROBE.Storing.waiting = nil
-				move = moves[ index ]
-			elseif not waited then
-				-- refused, most likely too fast: wait, and go slower from now on
-				waited, step = true, SLOW_STEP
-				WARDROBE.Storing.waiting = true
-				Next( RETRY_WAIT )
-				return
-			else
-				waited = false
-				if not WARDROBE.StorageOpen() then return Stop( "the shared storage was closed - stopped." ) end
-				if not Send( move ) then return Stop() end
-				Next( step )
-				return
-			end
-
-		end
-
-		if move == nil then return WARDROBE.After( "storeCheck", CHECK_DELAY, Finish ) end
+		if move == nil then return WARDROBE.After( "store", CHECK_DELAY, Finish ) end
+		if IndexOf( set ) == nil then return Stop( "the set was deleted - stopped." ) end
 		if not WARDROBE.StorageOpen() then return Stop( "the shared storage was closed - stopped." ) end
 
-		if not Send( move ) then return Stop() end
-		Next( step )
+		-- keep the pace since the last send
+		local now = Now()
+		local wait = lastSend and ( lastSend + pace.gap - now ) or 0
+		if wait > 0 then
+			WARDROBE.Redraw()
+			return WARDROBE.After( "store", wait, SendCurrent )
+		end
+
+		tries = tries + 1
+		sentGap = lastSend and ( now - lastSend ) or nil
+		lastSend, sentAt = now, now
+		countBefore = StorageCount()
+		refused, awaiting, arrivedSeen, leftAt = false, true, false, nil
+
+		WARDROBE.Storing.entry = move.entry
+		local sent = job.send( move )
+		if sent == false then return Stop() end
+
+		if sent == "failed" then
+			-- nothing went out: try again shortly, without counting it against the pace
+			awaiting = false
+			local record = Reread( set, move.entry )
+			if record == nil or job.went( record ) then
+				Advance()
+				return SendCurrent()
+			end
+			if tries >= MAX_TRIES then Advance() end
+			WARDROBE.Redraw()
+			return WARDROBE.After( "store", REFUSED_WAIT, SendCurrent )
+		end
+
+		WARDROBE.Redraw()
+		-- a refusal can come back during the send itself
+		WARDROBE.After( "store", refused and 0 or POLL, Check )
 
 	end
 
-	Step()
+	-- the server said "Too many requests": the spacing just refused is too fast. A send after a
+	-- long pause (a retry, a slow answer) was not refused for its spacing, so the floor takes no
+	-- more than floorMax from it.
+	local function SlowDown()
+		anyRefusal = true
+		local spacing = math.min( limits.floorMax, sentGap or pace.gap )
+		pace.floor = Round( math.max( tonumber( pace.floor ) or 0, spacing ) )
+		pace.gap = Round( math.min( limits.max, math.max( pace.gap, spacing ) * SLOW_FACTOR ) )
+		WARDROBE.Save()
+	end
+
+	-- refusedByServer: the note says the server asked to slow down; a slow answer does not
+	local function Retry( refusedByServer )
+		WARDROBE.Storing.waiting = refusedByServer and true or nil
+		if tries >= MAX_TRIES then Advance() end      -- given up; Finish reports it
+		WARDROBE.Redraw()
+		WARDROBE.After( "store", REFUSED_WAIT, SendCurrent )
+	end
+
+	Check = function()
+
+		if not awaiting then return end
+		local move = moves[ index ]
+		local record = Reread( set, move.entry )
+		local left = record == nil or job.went( record )
+		if left and leftAt == nil then leftAt = Now() end
+		local count = StorageCount()
+		local landed = countBefore == nil or count == nil or count > countBefore or arrivedSeen
+			or ( leftAt ~= nil and Now() - leftAt >= LEFT_GRACE )
+
+		if left and landed then
+			-- in the storage: the next may go, a little sooner
+			awaiting = false
+			local floor = tonumber( pace.floor )
+			pace.gap = Round( math.max( limits.min, floor and ( floor + PROBE ) or 0, pace.gap - PROBE ) )
+			Advance()
+			return SendCurrent()
+		end
+
+		if refused and not left then
+			awaiting = false
+			SlowDown()
+			return Retry( true )
+		end
+
+		if Now() - sentAt >= CONFIRM_TIMEOUT then
+			awaiting = false
+			if left then
+				-- gone from the character, though the count never showed it: take it as stored
+				Advance()
+				return SendCurrent()
+			end
+			-- no word from the server: send it again, but this is lag, not a refusal - the pace stays
+			return Retry()
+		end
+
+		WARDROBE.After( "store", POLL, Check )
+
+	end
+
+	current = {
+		Refused = function()
+			if not awaiting then return end
+			refused = true
+			WARDROBE.After( "store", 0, Check )
+		end,
+		Arrived = function()
+			if not awaiting then return end
+			arrivedSeen = true
+			WARDROBE.After( "store", 0, Check )
+		end,
+		Cancel = Cancel,
+	}
+
+	SendCurrent()
 
 end
 
@@ -558,11 +800,14 @@ function WARDROBE.StoreSet( setIndex )
 	Run( setIndex, moves, {
 		kind  = "store",
 		send  = function( move )
-			local ok, err = pcall( function()
+			-- the client throws ("Failed to get the item to deposit.") when it cannot pick the item up
+			-- right then, e.g. while the last move is settling. Not told in chat: the run tries the piece
+			-- again, and the final report names it if it never went.
+			local ok = pcall( function()
 				local shortcut = Turbine.UI.Lotro.Shortcut( Turbine.UI.Lotro.ShortcutType.Item, move.data )
 				storage:PerformShortcutDrop( shortcut, chest.index, false )
 			end )
-			if not ok then Say( "could not store " .. move.entry.name .. " (" .. tostring( err ) .. ")." ) end
+			if not ok then return "failed" end
 		end,
 		went  = function( record ) return record.state == WARDROBE.STATE_MISSING end,
 		done  = "stored in " .. chest.name,
@@ -573,7 +818,8 @@ function WARDROBE.StoreSet( setIndex )
 
 end
 
--- a slot keeps its mark when its piece is replaced (Update from worn gear)
+-- a slot keeps its storage mark and its "Unequip first" tick when its piece is replaced (Update
+-- from worn gear)
 function WARDROBE.KeepStoreMarks( items, previous )
 
 	if previous == nil then return items end
@@ -581,6 +827,7 @@ function WARDROBE.KeepStoreMarks( items, previous )
 	for _, entry in ipairs( items ) do
 		local old = select( 2, WARDROBE.FindEntry( previous, entry.slot ) )
 		if old ~= nil and old.store then entry.store = true end
+		if old ~= nil and old.takeOffFirst then entry.takeOffFirst = true end
 	end
 
 	return items

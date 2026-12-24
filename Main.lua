@@ -138,6 +138,8 @@ function WARDROBE.Normalise( raw )
 						quality = tonumber( item.quality ),
 						-- marked to go into the shared storage (Storage.lua); only kept when true
 						store = Flag( item.store, false ) or nil,
+						-- legendary slots: take the worn item off before this one goes on; only kept when true
+						takeOffFirst = Flag( item.takeOffFirst, false ) or nil,
 					}
 
 				end
@@ -191,6 +193,18 @@ function WARDROBE.Normalise( raw )
 				settings.worn[ slot ] = data
 			end
 		end
+	end
+
+	-- storePace: the learned pace of a store run (Storage.lua)
+	local pace = type( raw.storePace ) == "table" and raw.storePace or {}
+	local limits = WARDROBE.StorePaceLimits
+	settings.storePace = { gap = Clamp( pace.gap, limits.min, limits.max, limits.start ) }
+	local floor = tonumber( pace.floor )
+	if floor ~= nil and floor > limits.floorMax then
+		-- learned wrongly (Wardrobe before the fix counted a slow answer as a refusal): start afresh
+		settings.storePace.gap = limits.start
+	elseif floor ~= nil and floor > 0 then
+		settings.storePace.floor = floor
 	end
 
 	-- chests: the shared storage's chests as last read at a vault-keeper (Storage.lua)
@@ -300,20 +314,24 @@ function WARDROBE.Select( index )
 
 end
 
--- moves set index by delta places (-1 up, 1 down), keeping it selected
-function WARDROBE.MoveSet( index, delta )
+-- moves the set at position from to position to (clamped to the list); the selected set stays
+-- selected, wherever it ends up
+function WARDROBE.MoveSetTo( from, to )
 
 	local sets = WARDROBE.Settings.sets
-	local target = index + delta
 
-	if sets[ index ] == nil or sets[ target ] == nil then return end
+	if sets[ from ] == nil then return end
 
-	sets[ index ], sets[ target ] = sets[ target ], sets[ index ]
+	to = math.max( 1, math.min( #sets, math.floor( tonumber( to ) or from ) ) )
 
-	if WARDROBE.Settings.selected == index then
-		WARDROBE.Settings.selected = target
-	elseif WARDROBE.Settings.selected == target then
-		WARDROBE.Settings.selected = index
+	if to == from then return end
+
+	local selected = sets[ WARDROBE.Settings.selected ]
+	local moved = table.remove( sets, from )
+	table.insert( sets, to, moved )
+
+	for i = 1, #sets do
+		if sets[i] == selected then WARDROBE.Settings.selected = i end
 	end
 
 	WARDROBE.Save()
@@ -379,7 +397,8 @@ local function OnStorageChanged()
 		local chests = WARDROBE.ReadChests()
 		local stored = WARDROBE.ReadStored()
 		if chests or stored then WARDROBE.Save() end
-		WARDROBE.Redraw( "window" )
+		-- both: the on-screen panel shows a Store button only while the storage is open
+		WARDROBE.Redraw()
 	end )
 end
 
@@ -398,6 +417,9 @@ local hooks = {
 	-- the names may come in only with the contents
 	{ WARDROBE.SharedStorage(), "ItemsRefreshed",     OnStorageChanged },
 	{ WARDROBE.SharedStorage(), "ItemAdded",          OnStorageChanged },
+	-- a store run: an item arrived, or the server refused one (Storage.lua)
+	{ WARDROBE.SharedStorage(), "ItemAdded",          function() WARDROBE.OnStoreArrived() end },
+	{ Turbine.Chat,             "Received",           function( _, args ) WARDROBE.OnStoreChat( args ) end },
 	{ WARDROBE.SharedStorage(), "ItemRemoved",        OnStorageChanged },
 }
 

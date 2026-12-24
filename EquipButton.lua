@@ -143,6 +143,21 @@ function WARDROBE.EquipSlot.New( parent, left, top )
 	badge:SetTextAlignment( Turbine.UI.ContentAlignment.BottomRight )
 	self.badge = badge
 
+	-- the take-off step: a small tag in the top left corner, so the item stays visible and the
+	-- count in the bottom right does not run into the word
+	local offTag = Turbine.UI.Label()
+	offTag:SetParent( frame )
+	offTag:SetPosition( 2, 2 )
+	offTag:SetSize( 22, 11 )
+	offTag:SetMouseVisible( false )
+	offTag:SetBackColor( WARDROBE.Colors.takeOff )
+	offTag:SetFont( Turbine.UI.Lotro.Font.Verdana10 )
+	offTag:SetForeColor( Turbine.UI.Color.White )
+	offTag:SetTextAlignment( Turbine.UI.ContentAlignment.MiddleCenter )
+	offTag:SetText( "OFF" )
+	offTag:SetVisible( false )
+	self.offTag = offTag
+
 	---------------------------------------------------------------------------------------------------
 	-- the complete button. Once the whole set is on, the button shows the set's picture, and the
 	-- frame takes a drop: whatever the player drops (an item, a skill, an emote) becomes the set's
@@ -213,6 +228,7 @@ function WARDROBE.EquipSlot.New( parent, left, top )
 	WARDROBE.ForceZOrder( art, 5 )
 	WARDROBE.ForceZOrder( mark, 10 )
 	WARDROBE.ForceZOrder( badge, 10 )
+	WARDROBE.ForceZOrder( offTag, 10 )
 
 
 	local restoring = false
@@ -315,6 +331,7 @@ function WARDROBE.EquipSlot.New( parent, left, top )
 		finishSlot:SetVisible( false )
 		art:SetVisible( false )
 		badge:SetText( "" )
+		offTag:SetVisible( false )
 		frame:SetBackColor( color )
 		mark:SetForeColor( textColor or Turbine.UI.Color.White )
 		mark:SetText( text )
@@ -357,9 +374,10 @@ function WARDROBE.EquipSlot.New( parent, left, top )
 			return
 		end
 
-		-- the slot's current item has to come off first: show it with OFF; a click takes it off
+		-- the slot's current item has to come off first: show it with the OFF tag; a click takes it off
 		if status.takeOff ~= nil then
-			Show( WARDROBE.Colors.takeOff, "OFF" )
+			Show( WARDROBE.Colors.takeOff, "" )
+			offTag:SetVisible( true )
 			ShowArt( WARDROBE.ItemImages( status.takeOff.item ) )
 			badge:SetText( tostring( status.inBags ) )
 			self.takeOff = status.takeOff
@@ -489,24 +507,42 @@ function WARDROBE.EquipSlot.New( parent, left, top )
 end
 
 ---------------------------------------------------------------------------------------------------
--- a one-line summary of a status, shared by the window and the floating button
+-- what a set's status says, shared by the window's header and the on-screen panel's title bar
 ---------------------------------------------------------------------------------------------------
 
-function WARDROBE.Summary( status )
+-- the headline and its colour: "3 to equip", "3 missing", "Everything is on", "Empty set"
+function WARDROBE.Headline( status )
 
-	if status == nil then return "No set selected" end
-	if status.total == 0 then return "Empty set" end
-	if status.missing > 0 then return "Blocked: " .. status.missing .. " missing" end
-	if status.inBags == 0 then return "Complete" end
+	local colors = WARDROBE.Colors
 
-	return status.inBags .. ( status.inBags == 1 and " piece" or " pieces" ) .. " to equip"
+	if status == nil then return "No set selected", colors.dim end
+	if status.total == 0 then return "Empty set", colors.dim end
+	if status.missing > 0 then return status.missing .. " missing", colors.missingText end
+	if status.inBags == 0 then return "Everything is on", colors.wornText end
+
+	return status.inBags .. " to equip", colors.inBagsText
 
 end
 
+-- the line under the headline: what the equip button does next
+function WARDROBE.HeadlineHint( status )
+
+	if status == nil then return "" end
+	if status.total == 0 then return "Drag items onto the slots below." end
+	if status.missing > 0 then return "Fetch them into your bags first." end
+	if status.takeOff ~= nil then return "Click to take off " .. tostring( status.takeOff.name ) .. "." end
+	if status.next ~= nil then return "Right-click to put on " .. tostring( status.next.entry.name ) .. "." end
+
+	return "Drop any shortcut on the button to keep it here."
+
+end
+
+function WARDROBE.Summary( status )
+	return ( WARDROBE.Headline( status ) )
+end
+
 function WARDROBE.SummaryColor( status )
-	if status ~= nil and status.missing > 0 then return WARDROBE.Colors.missing end
-	if WARDROBE.IsComplete( status ) then return WARDROBE.Colors.worn end
-	return WARDROBE.Colors.text
+	return select( 2, WARDROBE.Headline( status ) )
 end
 
 -- "Wearing: Raid DPS (18/20)", or "" when no set is being worn
@@ -525,12 +561,232 @@ function WARDROBE.ActiveText()
 
 end
 
--- "Raid DPS (18/20)": a set's name and how much of it is on, for the hover panel's title bar
-function WARDROBE.WornCount( set, status )
+-- a set row's count and its colour: "17/20", "3 missing" in red, green when complete
+function WARDROBE.RowCount( status )
 
-	if set == nil or status == nil then return "" end
+	if status == nil then return "", WARDROBE.Colors.dim end
+	if status.missing > 0 then return status.missing .. " missing", WARDROBE.Colors.missingText end
 
-	return tostring( set.name ) .. " (" .. status.worn .. "/" .. status.total .. ")"
+	local text = status.worn .. "/" .. status.total
+
+	if status.total == 0 then return text, WARDROBE.Colors.dim end
+	if WARDROBE.IsComplete( status ) then return text, WARDROBE.Colors.wornText end
+
+	return text, WARDROBE.Colors.text
+
+end
+
+---------------------------------------------------------------------------------------------------
+-- a set row: name, count, and a 3 px bar split worn / in bags / missing. Used by the window's
+-- list (with a grip, to drag it) and by the on-screen panel (without).
+---------------------------------------------------------------------------------------------------
+
+WARDROBE.SetRow = { HEIGHT = 40 }
+
+---------------------------------------------------------------------------------------------------
+-- the storing spinner: eight dots in a ring beside the name of the set a store run is moving, one
+-- lit and two fading behind it. There is no animation primitive, so one timer steps every shown
+-- spinner while a run goes (WARDROBE.StartSpinner, from Storage.lua) and stops by itself after it.
+---------------------------------------------------------------------------------------------------
+
+local SPIN_STEP = 0.12
+local SPIN_SIZE = 14
+local spinners = setmetatable( {}, { __mode = "k" } )   -- every spinner made; shown ones are painted
+WARDROBE.spinFrame = 0
+
+local function NewSpinner( parent )
+
+	local spinner = { dots = {}, painted = {} }
+
+	local box = Turbine.UI.Control()
+	box:SetParent( parent )
+	box:SetSize( SPIN_SIZE, SPIN_SIZE )
+	box:SetMouseVisible( false )
+	box:SetVisible( false )
+	spinner.box = box
+
+	for k = 0, 7 do
+		local angle = k * math.pi / 4
+		local dot = Turbine.UI.Control()
+		dot:SetParent( box )
+		dot:SetPosition( math.floor( 6 + 5 * math.sin( angle ) + 0.5 ), math.floor( 6 - 5 * math.cos( angle ) + 0.5 ) )
+		dot:SetSize( 2, 2 )
+		dot:SetMouseVisible( false )
+		spinner.dots[ k + 1 ] = dot
+	end
+
+	-- the lit dot follows the frame; the colours are set only when they change
+	function spinner:Paint()
+		local colors = WARDROBE.Colors
+		local shades = { colors.storingText, colors.storing, colors.rule }
+		for k = 1, 8 do
+			local behind = ( WARDROBE.spinFrame - ( k - 1 ) ) % 8
+			local color = shades[ behind + 1 ] or colors.panelBorder
+			if self.painted[k] ~= color then
+				self.painted[k] = color
+				self.dots[k]:SetBackColor( color )
+			end
+		end
+	end
+
+	spinners[ spinner ] = true
+	spinner:Paint()
+
+	return spinner
+
+end
+
+local function SpinTick()
+	if WARDROBE.Storing == nil then return end
+	WARDROBE.spinFrame = ( WARDROBE.spinFrame + 1 ) % 8
+	for spinner in pairs( spinners ) do
+		if spinner.box:IsVisible() then spinner:Paint() end
+	end
+	WARDROBE.After( "spin", SPIN_STEP, SpinTick )
+end
+
+-- WARDROBE.Storing when the run going is moving set index, else nil
+function WARDROBE.StoringSet( index )
+	local storing = WARDROBE.Storing
+	if storing ~= nil and storing.set ~= nil and storing.set == WARDROBE.Settings.sets[ index ] then return storing end
+	return nil
+end
+
+function WARDROBE.StartSpinner()
+	WARDROBE.After( "spin", SPIN_STEP, SpinTick )
+end
+
+local ROW_FONT = Turbine.UI.Lotro.Font.Verdana14
+
+-- options: grip (draw the dotted grip), nameX, countRight, barX, barW - all relative to the row
+function WARDROBE.SetRow.New( parent, left, top, width, options )
+
+	local self = {}
+
+	local control = Turbine.UI.Control()
+	control:SetParent( parent )
+	control:SetPosition( left, top )
+	control:SetSize( width, WARDROBE.SetRow.HEIGHT )
+	self.control = control
+
+	local parts = {}   -- every drawn piece, for the opacity of a dragged row
+
+	local function Part( piece )
+		piece:SetParent( control )
+		piece:SetMouseVisible( false )
+		parts[ #parts + 1 ] = piece
+		return piece
+	end
+
+	if options.grip then
+		for d = 0, 5 do
+			local dot = Part( Turbine.UI.Control() )
+			dot:SetPosition( options.gripX + ( d % 2 ) * 4, 12 + math.floor( d / 2 ) * 4 )
+			dot:SetSize( 2, 2 )
+			dot:SetBackColor( WARDROBE.Colors.grip )
+		end
+	end
+
+	local COUNT_W = 84
+
+	local name = Part( Turbine.UI.Label() )
+	name:SetPosition( options.nameX, 6 )
+	name:SetSize( options.countRight - options.nameX - COUNT_W, 18 )
+	name:SetFont( ROW_FONT )
+	name:SetTextAlignment( Turbine.UI.ContentAlignment.MiddleLeft )
+	self.name = name
+
+	local count = Part( Turbine.UI.Label() )
+	count:SetPosition( options.countRight - COUNT_W, 6 )
+	count:SetSize( COUNT_W, 18 )
+	count:SetFont( ROW_FONT )
+	count:SetTextAlignment( Turbine.UI.ContentAlignment.MiddleRight )
+	self.count = count
+
+	local nameMax = options.countRight - options.nameX - COUNT_W
+
+	-- beside the name while this set is being stored
+	local spinner = NewSpinner( control )
+	parts[ #parts + 1 ] = spinner.box
+	self.spinner = spinner
+
+	local bars = {}
+	for b, color in ipairs{ WARDROBE.Colors.worn, WARDROBE.Colors.inBags, WARDROBE.Colors.missing } do
+		local bar = Part( Turbine.UI.Control() )
+		bar:SetPosition( options.barX, 29 )
+		bar:SetSize( 0, 3 )
+		bar:SetBackColor( color )
+		bars[b] = bar
+	end
+	self.bars = bars
+
+	-- mark: text before the count, e.g. "! " for unlinked duplicates; markColor overrides its colour.
+	-- storing: WARDROBE.Storing when the run is moving this set - a spinner beside the name, and
+	-- "2 / 5" for the count
+	function self:Show( set, status, selected, mark, markColor, storing )
+
+		control:SetBackColor( selected and WARDROBE.Colors.selected or nil )
+
+		local setName = tostring( set and set.name or "" )
+		name:SetText( setName )
+		name:SetForeColor( WARDROBE.Colors.text )
+
+		if storing ~= nil then
+			-- a label cannot measure its text: Verdana 14 runs about 7.5 px a glyph
+			local x = options.nameX + math.min( nameMax - SPIN_SIZE, math.ceil( #setName * 7.5 ) + 6 )
+			spinner.box:SetPosition( x, 8 )
+			name:SetWidth( x - options.nameX - 2 )
+			spinner.box:SetVisible( true )
+			spinner:Paint()
+			count:SetText( storing.done .. " / " .. storing.total )
+			count:SetForeColor( WARDROBE.Colors.storingText )
+		else
+			spinner.box:SetVisible( false )
+			name:SetWidth( nameMax )
+			local text, color = WARDROBE.RowCount( status )
+			count:SetText( ( mark or "" ) .. text )
+			count:SetForeColor( markColor or color )
+		end
+
+		-- the bar: green, yellow, red in proportion; grey for an empty set
+		local total = status and status.total or 0
+		local w = options.barW
+
+		if total == 0 then
+			bars[1]:SetWidth( w )
+			bars[1]:SetBackColor( WARDROBE.Colors.none )
+			bars[2]:SetWidth( 0 )
+			bars[3]:SetWidth( 0 )
+			return
+		end
+
+		bars[1]:SetBackColor( WARDROBE.Colors.worn )
+
+		local green = math.floor( w * status.worn / total + 0.5 )
+		local yellow = math.floor( w * ( status.worn + status.inBags ) / total + 0.5 ) - green
+		local red = w - green - yellow
+
+		bars[1]:SetWidth( green )
+		bars[2]:SetLeft( options.barX + green )
+		bars[2]:SetWidth( yellow )
+		bars[3]:SetLeft( options.barX + green + yellow )
+		bars[3]:SetWidth( red )
+
+	end
+
+	function self:SetOpacity( value )
+		control:SetOpacity( value )
+		for _, piece in ipairs( parts ) do piece:SetOpacity( value ) end
+	end
+
+	function self:Dispose()
+		control.MouseClick, control.MouseDown, control.MouseMove, control.MouseUp = nil, nil, nil, nil
+		control.MouseWheel = nil
+		control:SetVisible( false )
+		control:SetParent( nil )
+	end
+
+	return self
 
 end
 
@@ -539,13 +795,14 @@ end
 ---------------------------------------------------------------------------------------------------
 -- The equip slot with the selected set's name above it, outlined text with no backing so it reads
 -- over the world: green once the whole set is on, grey while anything is left. When pieces are
--- missing the button face shows how many, in red (orange: how many still need linking). Hovering
--- the button or the name opens a panel beside the button:
+-- missing the button face shows how many, in red. Hovering the button or the name opens a panel
+-- beside the button:
 --
---   title     the selected set's name and how much of it is on -
---             drag it to move the button, click it to open the window
---   one row per set, with how much of it is on - click a row to make it the selected set
---   summary   what the button is doing, and the set being worn
+--   title bar  a grip, the selected set's headline and an Open button -
+--              drag it to move the button, click it to open the window
+--   one row per set, as in the window - click a row to make it the selected set
+--   Store      while the shared storage is open: stores the selected set's ticked pieces
+--   warnings   unlinked duplicates of the selected set; with no sets, how to make one
 --
 -- The panel is its own top-level window (a window clips its children) and closes a moment after the
 -- mouse has left both it and the button. That is polled rather than taken from MouseLeave, because
@@ -554,10 +811,11 @@ end
 
 WARDROBE.EquipButton = {}
 
-local PANEL_W  = 210
+local PANEL_W  = 230
+local INNER_W  = PANEL_W - 2   -- inside the 1 px border
+local TITLE_H  = 32
 local NAME_W   = 160   -- the name above the button; wider than the button so a long name fits
 local LINE_H   = 16
-local ROW_H    = 20
 local GAP      = 4
 local BUTTON_X = math.floor( ( NAME_W - FRAME ) / 2 )   -- the button, centred under the name
 local BUTTON_Y = LINE_H + 2
@@ -565,6 +823,7 @@ local WINDOW_H = BUTTON_Y + FRAME
 local POLL     = 0.1
 local LINGER   = 0.35
 local DRAG_PX  = 4
+local OPEN_W   = 62
 
 local FONT = Turbine.UI.Lotro.Font.Verdana12
 
@@ -616,12 +875,19 @@ function WARDROBE.EquipButton.New()
 	self.nameLabel = nameLabel
 
 	---------------------------------------------------------------------------------------------------
-	-- the hover panel
+	-- the hover panel: a 1 px border (the window's own back colour) round a solid inside
 	---------------------------------------------------------------------------------------------------
 
 	local panel = WARDROBE.TopWindow( PANEL_W, 100 )
-	panel:SetBackColor( Turbine.UI.Color( 0.85, 0.03, 0.03, 0.03 ) )
+	panel:SetBackColor( WARDROBE.Colors.rule )
 	self.panel = panel
+
+	local inside = Turbine.UI.Control()
+	inside:SetParent( panel )
+	inside:SetPosition( 1, 1 )
+	inside:SetSize( INNER_W, 98 )
+	inside:SetBackColor( WARDROBE.Colors.hoverBg )
+	inside:SetMouseVisible( false )
 
 	-- always above the button's window. That window is NAME_W wide, so its empty right side covers
 	-- the panel's top FRAME pixels (title and first set row). Right-clicking the button to equip
@@ -629,20 +895,30 @@ function WARDROBE.EquipButton.New()
 	WARDROBE.ForceZOrder( window, 0 )
 	WARDROBE.ForceZOrder( panel, 1 )
 
-	-- the title is the drag handle and the way into the set window
+	-- the title bar is the drag handle and the way into the set window
 	local handle = Turbine.UI.Control()
 	handle:SetParent( panel )
-	handle:SetPosition( 0, 0 )
-	handle:SetSize( PANEL_W, LINE_H + 6 )
-	handle:SetBackColor( Turbine.UI.Color( 0.9, 0.18, 0.15, 0.08 ) )
+	handle:SetPosition( 1, 1 )
+	handle:SetSize( INNER_W, TITLE_H )
+	handle:SetBackColor( WARDROBE.Colors.titleBar )
 	self.handle = handle
 
-	-- a button at the right of the title that opens the set window
-	local OPEN_W = 50
+	for d = 0, 5 do
+		local dot = Turbine.UI.Control()
+		dot:SetParent( handle )
+		dot:SetPosition( 9 + ( d % 2 ) * 4, 11 + math.floor( d / 2 ) * 4 )
+		dot:SetSize( 2, 2 )
+		dot:SetBackColor( WARDROBE.Colors.grip )
+		dot:SetMouseVisible( false )
+	end
+
+	local headline = Line( handle, 24, 8, INNER_W - 24 - OPEN_W - 10, WARDROBE.Colors.text )
+	self.headline = headline
+
 	local openButton = Turbine.UI.Lotro.Button()
 	openButton:SetParent( handle )
 	openButton:SetSize( OPEN_W, 20 )
-	openButton:SetPosition( PANEL_W - OPEN_W - 2, 1 )
+	openButton:SetPosition( INNER_W - OPEN_W - 6, 6 )
 	openButton:SetText( "Open" )
 	openButton.Click = function()
 		self:ClosePanel()
@@ -650,16 +926,31 @@ function WARDROBE.EquipButton.New()
 	end
 	self.openButton = openButton
 
-	local summary = Line( panel, 6, 0, PANEL_W - 12, WARDROBE.Colors.text )
-	local active  = Line( handle, 6, 3, PANEL_W - OPEN_W - 12, WARDROBE.Colors.text )
-	local hint    = Line( panel, 6, 0, PANEL_W - 12, WARDROBE.Colors.dim )
+	-- while the shared storage is open: the selected set's Store, as in the window
+	local storeButton = Turbine.UI.Lotro.Button()
+	storeButton:SetParent( panel )
+	storeButton:SetSize( INNER_W - 16, 20 )
+	storeButton:SetVisible( false )
+	storeButton.Click = function()
+		if WARDROBE.Storing ~= nil then
+			WARDROBE.CancelStore()
+		else
+			WARDROBE.StoreSet( WARDROBE.Settings.selected )
+		end
+		WARDROBE.Redraw()
+	end
+	self.storeButton = storeButton
 
 	-- orange, only while the selected set has same-named pieces nobody has dragged on yet
-	local warning = Line( panel, 6, 0, PANEL_W - 12, WARDROBE.Colors.link )
+	local warning = Line( panel, 9, 0, INNER_W - 16, WARDROBE.Colors.linkText )
 	warning:SetVisible( false )
 	self.warning = warning
 
-	local ROWS_TOP = LINE_H + 8   -- the set rows sit directly under the title
+	local hint = Line( panel, 9, 0, INNER_W - 16, WARDROBE.Colors.dim )
+	hint:SetVisible( false )
+	self.hint = hint
+
+	local ROWS_TOP = 1 + TITLE_H   -- the set rows sit directly under the title bar
 
 	local function Place()
 		local settings = WARDROBE.Settings.button
@@ -694,9 +985,7 @@ function WARDROBE.EquipButton.New()
 
 	local function ClearRows()
 		for i = 1, #self.rows do
-			self.rows[i].row.MouseClick = nil
-			self.rows[i].row:SetVisible( false )
-			self.rows[i].row:SetParent( nil )
+			self.rows[i].view:Dispose()
 		end
 		self.rows = {}
 	end
@@ -711,9 +1000,14 @@ function WARDROBE.EquipButton.New()
 		local set = sets[ selected ]
 		local status = set and state and state.statuses[ selected ] or nil
 
-		summary:SetText( set and WARDROBE.Summary( status ) or "No sets yet" )
-		summary:SetForeColor( WARDROBE.SummaryColor( status ) )
-		active:SetText( WARDROBE.WornCount( set, status ) )
+		if set ~= nil then
+			local text, color = WARDROBE.Headline( status )
+			headline:SetText( text )
+			headline:SetForeColor( color )
+		else
+			headline:SetText( "No sets yet" )
+			headline:SetForeColor( WARDROBE.Colors.dim )
+		end
 
 		local y = ROWS_TOP
 
@@ -722,58 +1016,61 @@ function WARDROBE.EquipButton.New()
 			local index = i
 			local rowStatus = state and state.statuses[i] or nil
 
-			local row = Turbine.UI.Control()
-			row:SetParent( panel )
-			row:SetPosition( 4, y )
-			row:SetSize( PANEL_W - 8, ROW_H - 2 )
-			row:SetBackColor( i == selected and WARDROBE.Colors.selected or WARDROBE.Colors.rowBg )
-			row.MouseClick = function( sender, args )
+			local view = WARDROBE.SetRow.New( panel, 1, y, INNER_W,
+				{ grip = false, nameX = 8, countRight = INNER_W - 8, barX = 8, barW = INNER_W - 16 } )
+
+			-- "!" in orange: this set has same-named pieces that are not linked
+			local rowUnlinked = #WARDROBE.UnlinkedDuplicates( sets[i] ) > 0
+			view:Show( sets[i], rowStatus, i == selected, rowUnlinked and "! " or nil,
+				( rowUnlinked and not WARDROBE.IsBlocked( rowStatus ) ) and WARDROBE.Colors.linkText or nil,
+				WARDROBE.StoringSet( i ) )
+
+			view.control.MouseClick = function( sender, args )
 				if args ~= nil and args.Button ~= nil and args.Button ~= Turbine.UI.MouseButton.Left then return end
 				WARDROBE.Select( index )
 			end
 
-			local name = Line( row, 4, 1, PANEL_W - 60, WARDROBE.IsComplete( rowStatus ) and WARDROBE.Colors.worn or WARDROBE.Colors.text )
-			name:SetText( sets[i].name )
-
-			-- "!" in orange: this set has same-named pieces that are not linked
-			local rowUnlinked = #WARDROBE.UnlinkedDuplicates( sets[i] ) > 0
-			local countColor = WARDROBE.IsBlocked( rowStatus ) and WARDROBE.SummaryColor( rowStatus )
-				or ( rowUnlinked and WARDROBE.Colors.link or WARDROBE.Colors.dim )
-			local count = Line( row, PANEL_W - 60, 1, 48, countColor )
-			count:SetTextAlignment( Turbine.UI.ContentAlignment.MiddleRight )
-			count:SetText( rowStatus and ( ( rowUnlinked and "! " or "" ) .. rowStatus.worn .. "/" .. rowStatus.total ) or "" )
-
-			self.rows[i] = { row = row, index = index, count = count }
-			y = y + ROW_H
+			self.rows[i] = { row = view.control, index = index, count = view.count, view = view }
+			y = y + WARDROBE.SetRow.HEIGHT
 
 		end
 
-		-- under the set rows: what the button is doing
-		summary:SetTop( y + 2 )
-		y = y + LINE_H + 2
+		-- Store, only while the shared storage is open
+		if set ~= nil and WARDROBE.StorageOpen() then
+			local store = WARDROBE.StoreButtonState( selected )
+			storeButton:SetText( store.text )
+			storeButton:SetEnabled( store.enabled )
+			storeButton:SetPosition( 9, y + 6 )
+			storeButton:SetVisible( true )
+			y = y + 32
+		else
+			storeButton:SetVisible( false )
+		end
 
-		-- below that: same-named pieces of the selected set nobody has dragged on yet
+		-- same-named pieces of the selected set nobody has dragged on yet
 		local unlinked = #WARDROBE.UnlinkedDuplicates( set )
 		if unlinked > 0 then
-			warning:SetTop( y + 2 )
+			warning:SetTop( y + 4 )
 			warning:SetText( "! " .. unlinked .. " duplicates not linked" )
 			warning:SetVisible( true )
-			y = y + LINE_H + 2
+			y = y + LINE_H + 4
 		else
 			warning:SetVisible( false )
 		end
 
 		-- only with no sets: how to make one
 		if #sets == 0 then
-			hint:SetTop( y + 2 )
+			hint:SetTop( y + 6 )
 			hint:SetText( "Click Open to make a set." )
 			hint:SetVisible( true )
-			y = y + LINE_H + 2
+			y = y + LINE_H + 6
 		else
 			hint:SetVisible( false )
 		end
 
-		panel:SetHeight( y + 6 )
+		local height = y + 6
+		panel:SetHeight( height )
+		inside:SetHeight( height - 2 )
 		PlacePanel()
 
 	end
@@ -830,7 +1127,7 @@ function WARDROBE.EquipButton.New()
 	nameArea.MouseEnter = Hover
 
 	---------------------------------------------------------------------------------------------------
-	-- the title: drag to move, click to open the window
+	-- the title bar: drag to move, click to open the window
 	---------------------------------------------------------------------------------------------------
 
 	local press = nil
@@ -885,7 +1182,7 @@ function WARDROBE.EquipButton.New()
 
 		-- green once the whole set is on, grey while anything is left to do
 		nameLabel:SetText( set and set.name or "Wardrobe" )
-		nameLabel:SetForeColor( WARDROBE.IsComplete( status ) and WARDROBE.Colors.worn or WARDROBE.Colors.dim )
+		nameLabel:SetForeColor( WARDROBE.IsComplete( status ) and WARDROBE.Colors.wornText or WARDROBE.Colors.dim )
 
 		window:SetVisible( WARDROBE.Settings.button.visible )
 
@@ -904,6 +1201,7 @@ function WARDROBE.EquipButton.New()
 		self:ClosePanel()
 		handle.MouseDown, handle.MouseMove, handle.MouseUp = nil, nil, nil
 		openButton.Click = nil
+		storeButton.Click = nil
 		self.slot.frame.MouseEnter = nil
 		self.slot.quickslot.MouseEnter = nil
 		self.slot.itemControl.MouseEnter = nil

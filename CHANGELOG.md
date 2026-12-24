@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.3.0
+
+**A new Wardrobe window.** The window is redesigned and has a fixed size. Your sets are listed down
+the left, each with a small bar showing how much of it is worn (green), in your bags (yellow) and
+missing (red), and a count such as `17/20` or `3 missing`. Drag a set up or down to reorder it; the
+Move up and Move down buttons are gone. With many sets the list scrolls. The set you are wearing is
+named at the top of the list, and the window's title is always just "Wardrobe".
+
+The selected set sits on the right with its equip button, its name and a short line saying what to
+do next, such as "Right-click to put on Vanguard Gauntlets." Below that are three tabs:
+
+- **Gear** lays the slots out as the character panel does, with each item's name beside its slot,
+  and "in bags" or "missing" in colour when it is not on. The middle panel describes the slot under
+  the mouse, or else what to fetch first or what goes on next.
+- **Storage** has the tick boxes, and clicking a slot ticks it too. The set's chest is picked from a
+  dropdown.
+- **Manage** holds renaming, Update from worn gear, resetting the complete button and deleting.
+
+The on-screen button's menu matches the window, with the same set rows and the set's status in its
+title bar. When a piece has to come off first, the equip button keeps showing the item with a small
+blue **OFF** tag, so the count stays readable. The Bridle slot is gone; a Bridle piece in a saved set
+is dropped.
+
+**Legendaries are your call.** The equip button no longer takes a legendary off by itself before
+putting the new one on; it swaps it like any other piece. If the game refuses a legendary while the
+old one is still on, tick **Unequip first** under it on the Gear tab. Tick both your weapon and your
+class item, and both old ones come off before either new one goes on.
+
+**Faster, steadier storing.** Store is now one button on the left, on every tab, and says how many
+pieces a click will move; while your shared storage is open it is in the on-screen button's menu as
+well. Each piece has to arrive in your shared storage before the next one is sent, so one slow move
+no longer makes the next fail too. Wardrobe learns how fast the server lets it store: it speeds up
+while pieces go through, and when the server answers "Too many requests" it slows down just enough
+and tries that piece again. What it learns is kept for next time.
+
+While a set is being stored, a small spinner turns beside its name in the set list, and its count
+shows how far along it is, such as `2 / 5`. The equip button is left alone, so you can keep putting
+on another set meanwhile. Click **Stop storing** to stop; the piece already on its way still lands
+and the rest stay put. The confusing "could not store ... Failed to get the item to deposit" message
+is gone: Wardrobe simply tries that piece again and only names pieces that in the end did not go.
+
 ## 0.2.0
 
 Wardrobe can put a set away into your shared storage. Tick the small box beside each slot you want
