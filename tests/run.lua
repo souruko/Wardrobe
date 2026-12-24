@@ -82,6 +82,10 @@ local function Boot( saved, options )
 	backpack.equipment = equipment
 	function player:GetEquipment() return equipment end
 	function player:GetBackpack() return backpack end
+	if options.storage ~= nil then
+		options.storage.backpack = backpack
+		function player:GetSharedStorage() return options.storage end
+	end
 
 	for index, item in pairs( options.worn or {} ) do equipment.items[ index ] = item end
 	for index, item in pairs( options.bags or {} ) do backpack.items[ index ] = item end
@@ -1011,6 +1015,306 @@ WARDROBE.Select( 1 )
 Cell( CLASS ).box.DragDrop( nil, DropArgs( items.twinA._data ) )
 check( "same object worn: seen", WARDROBE.lastDrop, "the worn one" )
 
+
+---------------------------------------------------------------------------------------------------
+section( "shared storage" )
+---------------------------------------------------------------------------------------------------
+
+-- a shared storage at a vault-keeper. names is keyed by the chest index the client uses.
+local function NewStorage( open, names, count )
+	local st = { open = open, names = names, count = count or 2, drops = {}, capacity = 50, used = 0, items = {} }
+	st.Fire = stub.NewEquipment().Fire
+	function st:IsAvailable() return self.open end
+	function st:GetChestCount() return self.count end
+	function st:GetChestName( i ) return self.names[ i ] end
+	function st:GetCapacity() return self.capacity end
+	function st:GetCount() return self.used end
+	function st:GetItem( i ) return self.items[ i ] end
+	-- the item leaves the bags or the character, as dragging it into the vault window does
+	-- refuse = how many drops the server ignores ("Too many requests, slow down.")
+	function st:PerformShortcutDrop( shortcut, chest )
+		self.drops[ #self.drops + 1 ] = { data = shortcut:GetData(), chest = chest }
+		if ( self.refuse or 0 ) > 0 then self.refuse = self.refuse - 1; return end
+		local item = shortcut:GetItem()
+		local index = item and self.backpack:IndexOf( item )
+		if index ~= nil then self.backpack:Take( index ); self.used = self.used + 1; table.insert( self.items, item ); return end
+		local equipment = self.backpack.equipment
+		for slot, worn in pairs( equipment and equipment.items or {} ) do
+			if worn == item then equipment:Equip( slot, nil ); self.used = self.used + 1; table.insert( self.items, item ); return end
+		end
+	end
+	return st
+end
+
+local function Said( text )
+	for _, l in ipairs( stub.lines ) do
+		if string.find( l, text, 1, true ) then return true end
+	end
+	return false
+end
+
+local storage = NewStorage( false, { [1] = "Gear", [2] = "Raid" } )
+local marked = Entry( HEAD, items.helm );  marked.store = true          -- linked, in the bags
+local noLink = Entry( CHEST, items.armour, true ); noLink.store = true  -- never dragged on
+local worn   = Entry( MAIN, items.sword ); worn.store = true            -- linked, worn
+Boot( Save{ { name = "Raid", items = { marked, noLink, worn, Entry( RING1, items.ringA, true ) } } },
+	{ fromItem = false, storage = storage, worn = { [MAIN] = items.sword, [HEAD] = items.ringB },
+	  bags = { [1] = items.helm, [2] = items.armour, [3] = items.ringA } } )
+WARDROBE.Window:Show()
+
+check( "ticked piece: box shown and ticked", Cell( HEAD ).storeBox:IsVisible() and Cell( HEAD ).storeBox:IsChecked(), true )
+check( "unticked piece: box shown, not ticked", Cell( RING1 ).storeBox:IsVisible() and not Cell( RING1 ).storeBox:IsChecked(), true )
+check( "slot not in the set: no box", Cell( 13 ).storeBox:IsVisible(), false )
+check( "ticked but unlinked: orange corner", Cell( CHEST ).marker:IsVisible(), true )
+check( "unticked and unlinked: no corner", Cell( RING1 ).marker:IsVisible(), false )
+check( "note asks for the link", string.find( WARDROBE.Window.storeNote:GetText(), "not linked", 1, true ) ~= nil, true )
+check( "storage closed: Store disabled", WARDROBE.Window.storeButton:IsEnabled(), false )
+check( "chests not read yet", WARDROBE.Window.chestLabel:GetText(), "(not read yet)" )
+
+-- the storage opens: chests are read (index 0 has no name, so they start at 1)
+storage.open = true
+storage:Fire( "IsAvailableChanged" )
+Settle()
+check( "two chests read", #WARDROBE.Settings.chests, 2 )
+check( "numbered from 1", WARDROBE.Settings.chests[1].index, 1 )
+check( "first chest by default", WARDROBE.Window.chestLabel:GetText(), "Gear" )
+WARDROBE.Window.chestNext.Click()
+set = WARDROBE.Settings.sets[1]
+check( "next chest picked", set.chest, 2 )
+check( "and shown", WARDROBE.Window.chestLabel:GetText(), "Raid" )
+check( "Store enabled", WARDROBE.Window.storeButton:IsEnabled(), true )
+check( "Store counts the ticked", WARDROBE.Window.storeButton:GetText(), "Store ticked pieces (3)" )
+
+WARDROBE.Window.storeButton.Click()
+check( "helm moved at once", #storage.drops, 1 )
+check( "with its data", storage.drops[1].data, HELM )
+check( "into the picked chest", storage.drops[1].chest, 2 )
+check( "unlinked piece stays, told why", Said( "Armour stays: not linked" ), true )
+check( "helm left the bags", backpack:IndexOf( items.helm ), nil )
+Settle()
+check( "not before a second has passed", #storage.drops, 1 )
+Settle()
+check( "then the worn sword", storage.drops[2] and storage.drops[2].data, SWORD )
+check( "straight off the character", equipment.items[ MAIN ], nil )
+stub.Tick( 1.1 )
+stub.Tick( 1.1 )
+check( "only two moves", #storage.drops, 2 )
+check( "reported", Said( "2 pieces stored in Raid." ), true )
+check( "sword now missing", StatusOf().bySlot[ MAIN ].state, "missing" )
+check( "helm now missing", StatusOf().bySlot[ HEAD ].state, "missing" )
+check( "run over", WARDROBE.Storing, nil )
+
+-- the server refuses a move sent too fast: the piece is sent again after a wait, and nothing is lost
+local refused = NewStorage( true, { [1] = "Gear" } )
+refused.refuse = 1
+local first, second = Entry( HEAD, items.helm ), Entry( CHEST, items.armour )
+first.store, second.store = true, true
+Boot( Save{ { name = "R", items = { first, second } } }, { storage = refused, bags = { [1] = items.helm, [2] = items.armour } } )
+WARDROBE.Window:Show()
+WARDROBE.StoreSet( 1 )
+check( "refused: first sent", #refused.drops, 1 )
+check( "refused: still in the bags", backpack:IndexOf( items.helm ), 1 )
+stub.Tick( 1.1 )
+check( "refused: waits instead of moving on", #refused.drops, 1 )
+check( "refused: says it waits", string.find( WARDROBE.Window.storeNote:GetText(), "slow down", 1, true ) ~= nil, true )
+stub.Tick( 4.1 )
+check( "refused: sent again", #refused.drops, 2 )
+check( "refused: same piece", refused.drops[2].data, HELM )
+check( "refused: now gone", backpack:IndexOf( items.helm ), nil )
+stub.Tick( 1.1 )
+check( "slower from then on", #refused.drops, 2 )
+stub.Tick( 1.1 )
+check( "next piece after the slow step", refused.drops[3] and refused.drops[3].data, ARMOUR )
+stub.Tick( 2.1 )
+stub.Tick( 1.1 )
+check( "refused: both stored", Said( "2 pieces stored in Gear." ), true )
+
+-- a piece the server keeps refusing is given up after three sends and reported
+refused = NewStorage( true, { [1] = "Gear" } )
+refused.refuse = 99
+first = Entry( HEAD, items.helm ); first.store = true
+Boot( Save{ { name = "R", items = { first } } }, { storage = refused, bags = { [1] = items.helm } } )
+WARDROBE.Window:Show()
+WARDROBE.StoreSet( 1 )
+for _ = 1, 20 do stub.Tick( 1.1 ) end
+check( "given up after three sends", #refused.drops, 3 )
+check( "reported", Said( "not stored (is the chest full?): Helm" ), true )
+check( "run over", WARDROBE.Storing, nil )
+
+-- back to the Raid set as the store above left it
+Boot( Save{ { name = "Raid", chest = 2, chestName = "Raid", items = { marked, noLink, worn, Entry( RING1, items.ringA, true ) } } },
+	{ fromItem = false, storage = storage, worn = { [MAIN] = items.sword, [HEAD] = items.ringB },
+	  bags = { [2] = items.armour, [3] = items.ringA } } )
+storage:Fire( "IsAvailableChanged" )
+Settle()
+WARDROBE.Window:Show()
+set = WARDROBE.Settings.sets[1]
+
+-- ticking a slot by hand
+Cell( RING1 ).storeBox:SetChecked( true )
+Cell( RING1 ).storeBox.CheckedChanged()
+check( "ticked", select( 2, WARDROBE.FindEntry( set, RING1 ) ).store, true )
+check( "unlinked tick asks for the link", Cell( RING1 ).marker:IsVisible(), true )
+Cell( RING1 ).storeBox:SetChecked( false )
+Cell( RING1 ).storeBox.CheckedChanged()
+check( "unticked", select( 2, WARDROBE.FindEntry( set, RING1 ) ).store, nil )
+check( "no longer asks", Cell( RING1 ).marker:IsVisible(), false )
+
+-- a link of the name is enough when only one such item is carried
+WARDROBE.Link( "Armour", ARMOUR )
+WARDROBE.Refresh( false )
+check( "name link: corner gone", Cell( CHEST ).marker:IsVisible(), false )
+local plan = WARDROBE.StorePlan( set, StatusOf(), WARDROBE.State.snapshot )
+check( "name link: armour would move", plan.moves[1] and plan.moves[1].data, ARMOUR )
+
+-- dropping another item on a ticked slot keeps the tick
+Cell( CHEST ).box.DragDrop( nil, DropArgs( ARMOUR ) )
+check( "tick kept on a new drop", select( 2, WARDROBE.FindEntry( set, CHEST ) ).store, true )
+
+-- saved and read back
+local back = WARDROBE.Normalise( stub.store.character.wardrobeSettings )
+check( "tick saved", back.sets[1].items[ WARDROBE.FindEntry( back.sets[1], CHEST ) ].store, true )
+check( "untick not saved", back.sets[1].items[ WARDROBE.FindEntry( back.sets[1], RING1 ) ].store, nil )
+check( "chest saved", back.sets[1].chest, 2 )
+check( "chest name saved", back.sets[1].chestName, "Raid" )
+check( "chest list saved", back.chests[2].name, "Raid" )
+check( "chest index a number", back.chests[2].index, 2 )
+
+-- closing it stops Store
+storage.open = false
+storage:Fire( "IsAvailableChanged" )
+Settle()
+check( "closed: disabled again", WARDROBE.Window.storeButton:IsEnabled(), false )
+check( "closed: chest still shown", WARDROBE.Window.chestLabel:GetText(), "Raid" )
+-- the stored helm and sword are missing now: the note points at where they are
+check( "closed: says what is stored", string.find( WARDROBE.Window.storeNote:GetText(), "in your shared storage", 1, true ) ~= nil, true )
+check( "closed: click does nothing", WARDROBE.StoreSet( 1 ), false )
+
+-- a full storage moves nothing
+storage.open, storage.used = true, 50
+check( "full: nothing started", WARDROBE.StoreSet( 1 ), false )
+check( "full: said so", Said( "shared storage is full" ), true )
+
+-- Update from worn gear keeps a slot's tick (ring B is worn on the head here, which is only test data)
+WARDROBE.Window.updateButton.Click()
+WARDROBE.Window.updateButton.Click()
+check( "update keeps the worn slot's tick", select( 2, WARDROBE.FindEntry( set, HEAD ) ).store, true )
+
+-- chests that start at 0, and a picked chest found again by name when the indices move
+local zero = NewStorage( true, { [0] = "A", [1] = "Raid" } )
+local picked = Entry( HEAD, items.helm ); picked.store = true
+Boot( Save( { { name = "Z", chest = 2, chestName = "Raid", items = { picked } } } ), { storage = zero, bags = { [1] = items.helm } } )
+zero:Fire( "IsAvailableChanged" )
+Settle()
+check( "0-based: first index 0", WARDROBE.Settings.chests[1].index, 0 )
+check( "picked chest found by name", WARDROBE.SetChest( WARDROBE.Settings.sets[1] ).index, 1 )
+WARDROBE.StoreSet( 1 )
+check( "dropped into it", zero.drops[1] and zero.drops[1].chest, 1 )
+
+plugin.Unload()
+check( "storage hook gone", zero.IsAvailableChanged, nil )
+
+---------------------------------------------------------------------------------------------------
+section( "what is in the shared storage" )
+---------------------------------------------------------------------------------------------------
+
+-- stored items carry the chest they are in, as BankItem:GetChest gives it
+local function Stored( st, list )
+	for _, entry in ipairs( list ) do
+		local item = setmetatable( { GetChest = function() return entry[2] end }, { __index = entry[1] } )
+		table.insert( st.items, item )
+	end
+	st.used = #st.items
+end
+
+local vault = NewStorage( false, { [1] = "Gear", [2] = "Raid" } )
+Stored( vault, { { items.helm, 2 }, { items.sword, 7 } } )
+Boot( Save( { { name = "T", items = {
+		Entry( HEAD, items.helm ),     -- stored in Raid
+		Entry( MAIN, items.sword ),    -- stored in a chest Wardrobe does not know
+		Entry( RING1, items.ringA ),   -- nowhere
+	} } } ), { storage = vault } )
+WARDROBE.Window:Show()
+
+check( "closed: nothing known yet", WARDROBE.StoredChest( "Helm" ), nil )
+
+vault.open = true
+vault:Fire( "IsAvailableChanged" )
+Settle()
+check( "chest of a stored piece", WARDROBE.StoredChest( "Helm" ), "Raid" )
+check( "unknown chest", WARDROBE.StoredChest( "Sword" ), "shared storage" )
+check( "not stored", WARDROBE.StoredChest( "Ring A" ), nil )
+check( "two of three missing pieces stored", WARDROBE.StoredMissing( StatusOf() ), 2 )
+
+local function WindowSays( text )
+	for _, child in ipairs( WARDROBE.Window.window:GetChildren() ) do
+		if child:IsVisible() and child:GetText() and string.find( child:GetText(), text, 1, true ) then return true end
+	end
+	return false
+end
+check( "list names the chest", WindowSays( "Head: Helm  (in Raid)" ), true )
+check( "list without storage", WindowSays( "Ring 1: Ring A\n" ) or WindowSays( "Ring 1: Ring A" ), true )
+check( "note points at the list", string.find( WARDROBE.Window.storeNote:GetText(), "2 missing pieces are in your shared storage", 1, true ) ~= nil, true )
+Cell( HEAD ).box.MouseEnter()
+check( "hover names the chest", string.find( WARDROBE.Window.info.hint:GetText(), "In your shared storage: Raid", 1, true ) ~= nil, true )
+Cell( HEAD ).box.MouseLeave()
+
+-- taken out: the next read forgets it
+table.remove( vault.items, 1 ); vault.used = 1
+vault:Fire( "ItemRemoved" )
+Settle()
+check( "taken out: forgotten", WARDROBE.StoredChest( "Helm" ), nil )
+
+-- kept for when the storage is closed, through the savefile
+vault.open = false
+local again = WARDROBE.Normalise( stub.store.character.wardrobeSettings )
+check( "saved: chest index a number", again.stored[ "Sword" ][1].chest, 7 )
+check( "saved: art kept as text", again.stored[ "Sword" ][1].art, "9205|nil|205" )
+check( "saved: taken-out piece gone", again.stored[ "Helm" ], nil )
+
+-- the same name stored twice, in different chests: the piece's own art picks the copy
+local newBracers = stub.NewItem( "Bracers", "0x0345000259000050,0x00000000", 401 )
+local oldBracers = stub.NewItem( "Bracers", "0x0345000259000051,0x00000000", 402 )
+vault = NewStorage( false, { [1] = "Gear", [2] = "Raid" } )
+Stored( vault, { { oldBracers, 1 }, { newBracers, 2 } } )
+local bracers = { slot = 8, name = "Bracers", data = "", icon = 401, background = 9401 }
+Boot( Save( { { name = "T", items = { bracers } } } ), { storage = vault } )
+WARDROBE.Window:Show()
+vault.open = true
+vault:Fire( "IsAvailableChanged" )
+Settle()
+bracers = WARDROBE.Settings.sets[1].items[1]
+check( "two chests: the copy that looks like the piece", WARDROBE.StoredChest( bracers ), "Raid" )
+check( "two chests: by name alone both", WARDROBE.StoredChest( "Bracers" ), "Gear or Raid" )
+-- the set picked no chest, so its chest is the first, Gear - which holds a copy of the name
+check( "the list: the set's chest first", WindowSays( "Bracelet 1: Bracers  (in Gear)" ), true )
+bracers.icon, bracers.background = 403, 9403
+check( "two chests: no copy looks like it, both named", WARDROBE.StoredChest( bracers ), "Gear or Raid" )
+local tSet = WARDROBE.Settings.sets[1]
+tSet.chest, tSet.chestName = 1, "Gear"
+check( "set's own chest picked when nothing else tells", WARDROBE.StoredChest( bracers, tSet ), "Gear" )
+tSet.chest, tSet.chestName = 2, "Raid"
+check( "... whichever chest the set has", WARDROBE.StoredChest( bracers, tSet ), "Raid" )
+-- the art says Raid, but a copy of the name is in the set's chest Gear: the set's chest comes first
+bracers.icon, bracers.background = 401, 9401
+tSet.chest, tSet.chestName = 1, "Gear"
+check( "the set's chest beats the art", WARDROBE.StoredChest( bracers, tSet ), "Gear" )
+-- with nothing of the name in the set's chest, the art decides
+WARDROBE.Settings.chests[3] = { index = 3, name = "Spare" }
+tSet.chest, tSet.chestName = 3, "Spare"
+check( "set's chest empty of it: the art decides", WARDROBE.StoredChest( bracers, tSet ), "Raid" )
+tSet.chest, tSet.chestName = 1, "Gear"
+-- a piece with no art saved: the copy in the set's chest wins
+check( "no art: the set's chest", WARDROBE.StoredChest( { name = "Bracers" }, tSet ), "Gear" )
+
+-- two equal copies in one chest: one chest
+vault = NewStorage( false, { [1] = "Gear", [2] = "Raid" } )
+Stored( vault, { { items.ear, 2 }, { items.ear2, 2 } } )
+Boot( Save( { { name = "T", items = { Entry( 13, items.ear ) } } } ), { storage = vault } )
+vault.open = true
+vault:Fire( "IsAvailableChanged" )
+Settle()
+check( "both copies in one chest", WARDROBE.StoredChest( "Earring" ), "Raid" )
 
 ---------------------------------------------------------------------------------------------------
 section( "savefile round trip" )

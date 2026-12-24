@@ -29,6 +29,13 @@ Named equipment sets, put back on with one button.
   set: click a row to switch sets. Drag the panel's title to move the button, and click the title to
   open the window.
 
+- **Shared storage.** Tick the box beside a slot to mark that piece for storing, and pick the set's
+  chest in the left column. At a vault-keeper with the shared storage open, **Store ticked pieces**
+  moves every ticked piece, worn or in your bags, into that chest. A ticked piece has
+  to be dragged onto its slot once (it gets the orange corner until then); unticked pieces are never
+  asked for that. Taking pieces back out is up to you - a plugin cannot do it - but the list of
+  missing pieces names the chest each one is in, as last seen with the storage open.
+
 Slot colours: green worn, yellow in bags, red missing, grey not part of the set.
 
 ## Commands
@@ -38,6 +45,7 @@ Slot colours: green worn, yellow in bags, red missing, grey not part of the set.
 | `/wardrobe` | open / close the set window |
 | `/wardrobe button` | show / hide the floating equip button |
 | `/wardrobe debug` | print what the client reports for your gear and bags |
+| `/wardrobe storage` | print the shared storage chests, what Store would move, and where missing pieces are |
 | `/wardrobe unlink` | forget the items dropped on Wardrobe (see "links" below) |
 
 ## Notes for development
@@ -110,4 +118,26 @@ Slot colours: green worn, yellow in bags, red missing, grey not part of the set.
   when the next piece's slot holds an item no set entry claimed. The button then shows an OFF step,
   and its frame click runs `WARDROBE.TakeOff`, which is `Backpack:PerformItemDrop` into the first
   free bag slot. That needs no link. It never runs without a click.
+- **Storing** (`Storage.lua`) is `SharedStorage:PerformShortcutDrop( shortcut, chest, false )` with a
+  shortcut rebuilt from link data, one piece a second. The server refuses faster moves ("Too many
+  requests, slow down." after 3-4 at 0.4 s, seen in game) and says so only in chat, so each piece is
+  checked gone before the next; a refused one is sent again after 4 s (3 sends at most) and the rest
+  of the run goes every 2 s. A last re-read reports pieces still worn or carried. That is why a ticked piece needs a link (`WARDROBE.StoreNeedsLink`): its own data, or a link
+  of its name that `LocateLinked` resolves to the bag item the set counts. Chest names are read only
+  while the storage is open (`IsAvailableChanged`, `ChestNameChanged`, `ItemsRefreshed`) and kept in
+  `settings.chests`. The API does not say whether chest indices start at 0 or 1: `ReadChests` takes
+  0-based when `GetChestName( 0 )` answers, and `/wardrobe storage` prints the raw answers. A set
+  keeps `chest` (index) and `chestName`, so a renumbered list still finds the chest by name. Entries
+  carry `store = true` when ticked; a slot keeps its tick when its item is replaced.
+- **Taking items out of storage is impossible from Lua** (tried 2026-12-24). Banks have no withdraw
+  method; the only way out is `Backpack:PerformShortcutDrop` with the shortcut of a real drag out of
+  the storage window, which cannot be dropped on a plugin control. A rebuilt link ("Source item not
+  found!"), the stored item's own shortcut, `PerformItemDrop` of it, the link's second half set to
+  the chest or 1-32, and undocumented shortcut types all failed. Instead `WARDROBE.ReadStored` keeps
+  `settings.stored = { [name] = { { chest, art } } }`, one per stored copy, whenever the storage is
+  open, and the missing list names each piece's chest, also away from the vault-keeper (as last
+  seen). The set's own chest is checked first: any copy of the name there names that chest alone.
+  Otherwise copies in other chests are narrowed down by the piece's stored art (background, quality
+  frame, icon); if that does not single one out, every candidate chest is named ("Gear or Raid")
+  rather than guessing.
 - Offline tests: `cd Wardrobe && sh tests/run_all.sh` (English and German/French client).

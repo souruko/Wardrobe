@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.0
+
+Wardrobe can put a set away into your shared storage. Tick the small box beside each slot you want
+stored, and pick the set's chest with the arrows in the left column. At a vault-keeper with your
+shared storage open, **Store ticked pieces** moves every ticked piece into that chest, whether you
+are wearing it or carrying it. Each piece has to be dragged onto its slot once first; a ticked piece
+that has not been gets the orange corner, and unticked pieces are never asked for it.
+
+Storing goes one piece a second, because the game refuses faster moves with "Too many requests,
+slow down." If it still refuses one, Wardrobe waits a moment, tries again and goes slower for the
+rest. Chat tells you how many pieces went in and names any that did not.
+
+Taking pieces back out has to be done by hand, because the game does not let plugins take items out
+of storage. To help, the list of missing pieces now says which chest of your shared storage each one
+is in, also away from the vault-keeper, as last seen. If the set's own chest holds an item of that
+name, that chest is named; otherwise a piece that looks like the set's is preferred, and if Wardrobe
+still cannot tell, it names every chest it could be in.
+
 ## 0.1.1
 
 Right after you equip a piece by right-clicking the equip button, the first set in its hover panel

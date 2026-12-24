@@ -18,6 +18,7 @@ import "Wardrobe.Constants"
 import "Wardrobe.Utils"
 import "Wardrobe.Match"
 import "Wardrobe.Inventory"
+import "Wardrobe.Storage"
 import "Wardrobe.EquipButton"
 import "Wardrobe.SetWindow"
 import "Wardrobe.OptionsPanel"
@@ -135,6 +136,8 @@ function WARDROBE.Normalise( raw )
 						icon = tonumber( item.icon ),
 						background = tonumber( item.background ),
 						quality = tonumber( item.quality ),
+						-- marked to go into the shared storage (Storage.lua); only kept when true
+						store = Flag( item.store, false ) or nil,
 					}
 
 				end
@@ -150,6 +153,10 @@ function WARDROBE.Normalise( raw )
 						quality = tonumber( images.quality ), icon = tonumber( images.icon ) }
 				end
 			end
+
+			-- the shared storage chest its marked pieces go into (Storage.lua)
+			clean.chest = tonumber( set.chest )
+			if set.chestName ~= nil and tostring( set.chestName ) ~= "" then clean.chestName = tostring( set.chestName ) end
 
 			settings.sets[ #settings.sets + 1 ] = clean
 
@@ -183,6 +190,31 @@ function WARDROBE.Normalise( raw )
 			if slot ~= nil and WARDROBE.SlotByIndex[ slot ] ~= nil and WARDROBE.Instance( data ) ~= nil then
 				settings.worn[ slot ] = data
 			end
+		end
+	end
+
+	-- chests: the shared storage's chests as last read at a vault-keeper (Storage.lua)
+	settings.chests = {}
+
+	for _, chest in ipairs( Ordered( raw.chests ) ) do
+		if type( chest ) == "table" and tonumber( chest.index ) ~= nil and chest.name ~= nil then
+			settings.chests[ #settings.chests + 1 ] = { index = tonumber( chest.index ), name = tostring( chest.name ) }
+		end
+	end
+
+	-- stored: [item name] = { { chest, art } } per copy the shared storage held when last open
+	-- (Storage.lua). art is text and stays text.
+	settings.stored = {}
+
+	if type( raw.stored ) == "table" then
+		for name, copies in pairs( raw.stored ) do
+			local clean = {}
+			for _, copy in ipairs( Ordered( copies ) ) do
+				if type( copy ) == "table" and tonumber( copy.chest ) ~= nil then
+					clean[ #clean + 1 ] = { chest = tonumber( copy.chest ), art = type( copy.art ) == "string" and copy.art or nil }
+				end
+			end
+			if #clean > 0 then settings.stored[ tostring( name ) ] = clean end
 		end
 	end
 
@@ -340,6 +372,17 @@ local function OnEquipped( sender, args )
 
 end
 
+-- the storage opening, closing or changing: chest names and what is stored where (Storage.lua).
+-- Items come in bursts while a store run goes, so the read waits for them to settle.
+local function OnStorageChanged()
+	WARDROBE.After( "storageRead", 0.3, function()
+		local chests = WARDROBE.ReadChests()
+		local stored = WARDROBE.ReadStored()
+		if chests or stored then WARDROBE.Save() end
+		WARDROBE.Redraw( "window" )
+	end )
+end
+
 local hooks = {
 	{ WARDROBE.Equipment, "ItemEquipped",   OnEquipped },
 	{ WARDROBE.Equipment, "ItemUnequipped", function( sender, args )
@@ -349,6 +392,13 @@ local hooks = {
 	{ WARDROBE.Backpack,  "ItemAdded",      OnInventoryChanged },
 	{ WARDROBE.Backpack,  "ItemRemoved",    OnInventoryChanged },
 	{ WARDROBE.Backpack,  "ItemMoved",      OnInventoryChanged },
+	-- the shared storage opening or closing: the Store button and the chest names (Storage.lua)
+	{ WARDROBE.SharedStorage(), "IsAvailableChanged", OnStorageChanged },
+	{ WARDROBE.SharedStorage(), "ChestNameChanged",   OnStorageChanged },
+	-- the names may come in only with the contents
+	{ WARDROBE.SharedStorage(), "ItemsRefreshed",     OnStorageChanged },
+	{ WARDROBE.SharedStorage(), "ItemAdded",          OnStorageChanged },
+	{ WARDROBE.SharedStorage(), "ItemRemoved",        OnStorageChanged },
 }
 
 for i = 1, #hooks do
@@ -390,6 +440,7 @@ local function Usage()
 	Turbine.Shell.WriteLine( "  /wardrobe          - open or close the set window" )
 	Turbine.Shell.WriteLine( "  /wardrobe button   - show or hide the floating equip button" )
 	Turbine.Shell.WriteLine( "  /wardrobe debug    - print what the client reports for your gear" )
+	Turbine.Shell.WriteLine( "  /wardrobe storage  - print the shared storage chests and what Store would move" )
 	Turbine.Shell.WriteLine( "  /wardrobe unlink   - forget the items dropped on Wardrobe (they then equip by right-click)" )
 	Turbine.Shell.WriteLine( "  /wardrobe help     - this list" )
 end
@@ -513,6 +564,31 @@ local subcommands = {
 		WARDROBE.Save()
 		WARDROBE.Refresh( false )
 		Turbine.Shell.WriteLine( "Wardrobe: forgot every dropped item." )
+	end,
+	storage = function()
+		local line = Turbine.Shell.WriteLine
+		local count, answers = WARDROBE.ProbeChests()
+		line( "Wardrobe storage: shared storage " .. ( WARDROBE.StorageOpen() and "open" or "closed" ) .. ", " .. count .. " chests" )
+		for index = 0, count do
+			line( "  GetChestName(" .. index .. ") = " .. tostring( answers[ index ] ) )
+		end
+		for i, chest in ipairs( WARDROBE.Settings.chests ) do
+			line( "  known chest " .. i .. ": index " .. chest.index .. ", " .. chest.name )
+		end
+
+		local set = WARDROBE.Settings.sets[ WARDROBE.Settings.selected ]
+		if set ~= nil then
+			local chest = WARDROBE.SetChest( set )
+			line( "  " .. set.name .. " stores into " .. ( chest and ( chest.name .. " (index " .. chest.index .. ")" ) or "no chest" ) )
+			local state = WARDROBE.State
+			local plan = WARDROBE.StorePlan( set, state and state.statuses[ WARDROBE.Settings.selected ], state and state.snapshot )
+			for _, move in ipairs( plan.moves ) do line( "  would move " .. move.entry.name .. " (" .. move.data .. ")" ) end
+			for _, skip in ipairs( plan.skipped ) do line( "  would skip " .. skip.entry.name .. ": " .. skip.reason ) end
+			local status = state and state.statuses[ WARDROBE.Settings.selected ]
+			for _, entry in ipairs( status and status.missingList or {} ) do
+				line( "  missing " .. entry.name .. ": " .. tostring( WARDROBE.StoredChest( entry, set ) or "not in the shared storage" ) )
+			end
+		end
 	end,
 	help   = Usage,
 }

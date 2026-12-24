@@ -309,7 +309,7 @@ function stub.NewShortcut( a, b )
 	local s = {}
 
 	if type( a ) == "table" then
-		s._type, s._item = 2, a
+		s._type, s._item, s._fromItem = 2, a, true
 		if stub.shortcutFromItem then s._data = a._data else s._data = "" end
 	else
 		s._type, s._data = a, b

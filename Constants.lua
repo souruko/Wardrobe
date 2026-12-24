@@ -7,7 +7,7 @@
 
 WARDROBE = {}
 
-WARDROBE.Version = "0.1.1"
+WARDROBE.Version = "0.2.0"
 
 WARDROBE.LocalPlayer = Turbine.Gameplay.LocalPlayer:GetInstance()
 
@@ -116,7 +116,7 @@ WARDROBE.IconSize = 32   -- item art
 ---------------------------------------------------------------------------------------------------
 -- defaults
 ---------------------------------------------------------------------------------------------------
--- sets[i] = { name, items = { { slot = <equipment index>, name, data, icon }, ... } }
+-- sets[i] = { name, chest, chestName, items = { { slot = <equipment index>, name, data, icon, store }, ... } }
 -- A slot that has no entry is not part of the set: it is never checked and never equipped.
 -- Positions are fractions of the screen, so a resolution change cannot strand a window off-screen.
 ---------------------------------------------------------------------------------------------------
@@ -129,4 +129,6 @@ WARDROBE.Defaults = {
 	sets     = {},
 	links    = {},   -- [item name] = { data, ... } - see Match.lua
 	worn     = {},   -- [equipment slot] = data of the copy worn there - see Inventory.lua
+	chests   = {},   -- { { index, name } } the shared storage's chests - see Storage.lua
+	stored   = {},   -- [item name] = { { chest, art } } per copy, as last seen - see Storage.lua
 }

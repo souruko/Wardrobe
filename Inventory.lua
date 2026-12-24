@@ -931,12 +931,13 @@ function WARDROBE.FindEntry( set, slot )
 	return nil
 end
 
--- puts entry into its slot, replacing whatever the set had there
+-- puts entry into its slot, replacing whatever the set had there; the slot keeps its storage mark
 function WARDROBE.SetEntry( set, entry )
 
 	local i = WARDROBE.FindEntry( set, entry.slot )
 
 	if i ~= nil then
+		if set.items[i].store and entry.store == nil then entry.store = true end
 		set.items[i] = entry
 	else
 		set.items[ #set.items + 1 ] = entry

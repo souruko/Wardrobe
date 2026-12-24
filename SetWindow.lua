@@ -15,6 +15,9 @@
 -- hovered slot's details - or the set's, when no slot is hovered.
 --
 -- Under the grid sit the equip button and, when the set is blocked, the list of missing items.
+--
+-- Beside each slot of the set is a checkbox: ticked pieces go into the shared storage when Store is
+-- clicked, into the chest picked for the set in the left column (Storage.lua).
 ---------------------------------------------------------------------------------------------------
 
 WARDROBE.SetWindow = {}
@@ -212,7 +215,7 @@ function WARDROBE.SetWindow.New()
 
 		Disarm()
 		-- dragged-on pieces keep their link while the same copy is still worn
-		set.items = WARDROBE.KeepLinks( WARDROBE.CaptureWorn( WARDROBE.Equipment ), set )
+		set.items = WARDROBE.KeepStoreMarks( WARDROBE.KeepLinks( WARDROBE.CaptureWorn( WARDROBE.Equipment ), set ), set )
 		Changed()
 
 	end )
@@ -289,6 +292,34 @@ function WARDROBE.SetWindow.New()
 	self.buttonToggle = Button( window, "", PAD, 0, LEFT_W, function()
 		WARDROBE.SetButtonVisible( not WARDROBE.Settings.button.visible )
 	end )
+
+	-- shared storage: the set's chest, and the button that moves the ticked pieces there
+	local storageLabel = Text( window, "Shared storage chest", PAD, 0, LEFT_W )
+
+	local function Cycle( delta )
+		local set = Selected()
+		if set == nil then return end
+		WARDROBE.CycleChest( set, delta )
+		WARDROBE.Save()
+		WARDROBE.Redraw( "window" )
+	end
+
+	self.chestPrev = Button( window, "<", PAD, 0, 24, function() Cycle( -1 ) end )
+	self.chestNext = Button( window, ">", PAD + LEFT_W - 24, 0, 24, function() Cycle( 1 ) end )
+
+	local chestLabel = Text( window, "", PAD + 28, 0, LEFT_W - 56 )
+	chestLabel:SetTextAlignment( Turbine.UI.ContentAlignment.MiddleCenter )
+	self.chestLabel = chestLabel
+
+	self.storeButton = Button( window, "", PAD, 0, LEFT_W, function()
+		WARDROBE.StoreSet( WARDROBE.Settings.selected )
+		WARDROBE.Redraw( "window" )
+	end )
+
+	local storeNote = Text( window, "", PAD, 0, LEFT_W, 64 )
+	storeNote:SetTextAlignment( Turbine.UI.ContentAlignment.TopLeft )
+	storeNote:SetMultiline( true )
+	self.storeNote = storeNote
 
 	---------------------------------------------------------------------------------------------------
 	-- right: the paperdoll
@@ -380,6 +411,30 @@ function WARDROBE.SetWindow.New()
 		marker:SetVisible( false )
 		cell.marker = marker
 
+		-- ticked: this piece goes into the shared storage with Store. Beside the cell, on the side
+		-- facing the middle, or under it in the weapon row.
+		local storeBox = Turbine.UI.Lotro.CheckBox()
+		storeBox:SetParent( window )
+		storeBox:SetSize( 16, 16 )
+		if slotInfo.area == "left" then
+			storeBox:SetPosition( left + ICON + 2, top + 12 )
+		elseif slotInfo.area == "right" then
+			storeBox:SetPosition( left - 18, top + 12 )
+		else
+			storeBox:SetPosition( left + 12, top + ICON + 2 )
+		end
+		storeBox:SetVisible( false )
+		cell.storeBox = storeBox
+
+		storeBox.CheckedChanged = function()
+			if cell.guard then return end
+			local set = Selected()
+			local entry = set and select( 2, WARDROBE.FindEntry( set, index ) ) or nil
+			if entry == nil then return end
+			entry.store = storeBox:IsChecked() and true or nil
+			Changed()
+		end
+
 		box.MouseEnter = function()
 			self.hovered = cell
 			self:RenderInfo()
@@ -453,7 +508,7 @@ function WARDROBE.SetWindow.New()
 
 	end
 
-	local gridBottom = WEAPON_Y + ICON
+	local gridBottom = WEAPON_Y + ICON + 18   -- the weapon row's checkboxes sit under it
 
 	---------------------------------------------------------------------------------------------------
 	-- middle: details of the hovered slot, or of the set
@@ -504,7 +559,7 @@ function WARDROBE.SetWindow.New()
 				infoState:SetText( "" )
 			end
 
-			infoHint:SetText( "Hover a slot for its details.\n\nDrop an item from your bags or the character window on a slot to put it in this set.\n\nRight-click a slot to take it out of the set." )
+			infoHint:SetText( "Hover a slot for its details.\n\nDrop an item from your bags or the character window on a slot to put it in this set.\n\nRight-click a slot to take it out of the set.\n\nTick the box beside a slot to have Store move that piece into your shared storage." )
 			return
 
 		end
@@ -531,7 +586,12 @@ function WARDROBE.SetWindow.New()
 		local hints = {}
 
 		if record ~= nil and record.state == WARDROBE.STATE_MISSING then
-			hints[ #hints + 1 ] = "Fetch it into your bags - the set stays blocked until then."
+			local chest = WARDROBE.StoredChest( entry, set )
+			if chest ~= nil then
+				hints[ #hints + 1 ] = "In your shared storage: " .. chest .. ". Take it out into your bags - the set stays blocked until then."
+			else
+				hints[ #hints + 1 ] = "Fetch it into your bags - the set stays blocked until then."
+			end
 		end
 
 		local snapshot = WARDROBE.State and WARDROBE.State.snapshot
@@ -544,6 +604,12 @@ function WARDROBE.SetWindow.New()
 
 		if status ~= nil and status.takeOff ~= nil and status.takeOff.slot == cell.slot then
 			hints[ #hints + 1 ] = "Next: " .. status.takeOff.name .. " comes off first, so this piece goes into the right slot."
+		end
+
+		if WARDROBE.StoreNeedsLink( entry ) then
+			hints[ #hints + 1 ] = "Ticked for storing, but Wardrobe cannot move it yet: drag this item onto this slot once."
+		elseif entry.store then
+			hints[ #hints + 1 ] = "Ticked: Store moves it into your shared storage, worn or from your bags."
 		end
 
 		hints[ #hints + 1 ] = "Right-click to take this slot out of the set."
@@ -579,7 +645,16 @@ function WARDROBE.SetWindow.New()
 			cell.itemControl:SetVisible( false )
 			ShowStoredArt( cell.art, nil )
 			cell.marker:SetVisible( false )
+			cell.storeBox:SetVisible( false )
 			return false
+		end
+
+		-- only when different: SetChecked may fire CheckedChanged
+		cell.storeBox:SetVisible( true )
+		if ( cell.storeBox:IsChecked() and true or false ) ~= ( entry.store == true ) then
+			cell.guard = true
+			cell.storeBox:SetChecked( entry.store == true )
+			cell.guard = false
 		end
 
 		local repaired = false
@@ -611,7 +686,8 @@ function WARDROBE.SetWindow.New()
 		end
 
 
-		cell.marker:SetVisible( WARDROBE.NeedsLink( set, entry, WARDROBE.State and WARDROBE.State.snapshot ) )
+		cell.marker:SetVisible( WARDROBE.NeedsLink( set, entry, WARDROBE.State and WARDROBE.State.snapshot )
+			or WARDROBE.StoreNeedsLink( entry ) )
 
 		return repaired
 
@@ -647,19 +723,22 @@ function WARDROBE.SetWindow.New()
 
 		local lines = {}
 
-		local function List( entries, room )
+		-- where: also name the shared storage chest a piece is in
+		local function List( entries, room, where )
 			for i = 1, #entries do
 				if i == room and #entries > room then
 					lines[ #lines + 1 ] = "... and " .. ( #entries - i + 1 ) .. " more"
 					break
 				end
+				local chest = where and WARDROBE.StoredChest( entries[i], set ) or nil
 				lines[ #lines + 1 ] = WARDROBE.SlotLabel( entries[i].slot ) .. ": " .. tostring( entries[i].name )
+					.. ( chest and ( "  (in " .. chest .. ")" ) or "" )
 			end
 		end
 
 		if status ~= nil and status.missing > 0 then
 
-			List( status.missingList, MAX_MISSING_LINES )
+			List( status.missingList, MAX_MISSING_LINES, true )
 
 		elseif status ~= nil and status.needsLink > 0 then
 
@@ -684,6 +763,69 @@ function WARDROBE.SetWindow.New()
 			or ( warning and WARDROBE.Colors.link or WARDROBE.Colors.dim ) )
 
 		return missingTop + #lines * LINE_H
+
+	end
+
+	-- the left column's storage part, from y down; returns where it ends
+	local function RenderStorage( set, status, y )
+
+		local shown = set ~= nil
+		for _, control in ipairs{ storageLabel, self.chestPrev, self.chestNext, chestLabel, self.storeButton, storeNote } do
+			control:SetVisible( shown )
+		end
+		if not shown then return y end
+
+		storageLabel:SetTop( y );        y = y + 20
+		self.chestPrev:SetTop( y )
+		self.chestNext:SetTop( y )
+		chestLabel:SetTop( y );          y = y + 24
+		self.storeButton:SetTop( y );    y = y + 24
+		storeNote:SetTop( y )
+
+		local chests = WARDROBE.Settings.chests or {}
+		local chest = WARDROBE.SetChest( set )
+		chestLabel:SetText( chest and chest.name or "(not read yet)" )
+		self.chestPrev:SetEnabled( #chests > 1 )
+		self.chestNext:SetEnabled( #chests > 1 )
+
+		local marked, noLink = WARDROBE.StoreCounts( set )
+		local open = WARDROBE.StorageOpen()
+		local storing = WARDROBE.Storing
+
+		local stored = WARDROBE.StoredMissing( status, set )
+
+		if storing ~= nil and storing.kind == "store" then
+			self.storeButton:SetText( "Storing " .. storing.done .. " / " .. storing.total )
+		else
+			self.storeButton:SetText( "Store ticked pieces (" .. marked .. ")" )
+		end
+		self.storeButton:SetEnabled( open and marked > 0 and storing == nil and chest ~= nil )
+
+		local note, color = nil, WARDROBE.Colors.dim
+
+		if storing ~= nil and storing.waiting then
+			note = "The server asked to slow down - waiting a moment, then trying again."
+		elseif noLink > 0 then
+			note = noLink .. ( noLink == 1 and " ticked piece is" or " ticked pieces are" )
+				.. " not linked: drag each onto its slot once (orange corner)."
+			color = WARDROBE.Colors.link
+		elseif stored > 0 then
+			note = stored .. ( stored == 1 and " missing piece is" or " missing pieces are" )
+				.. " in your shared storage - the list under the slots names the chest."
+		elseif marked == 0 then
+			note = "Tick the box beside a slot to store that piece."
+		elseif not open then
+			note = "Open your shared storage at a vault-keeper to store."
+		elseif chest == nil then
+			note = "The shared storage reports no chests."
+		else
+			note = "Moves the ticked pieces, worn or in your bags, into this chest."
+		end
+
+		storeNote:SetText( note )
+		storeNote:SetForeColor( color )
+
+		return y + 52
 
 	end
 
@@ -751,7 +893,8 @@ function WARDROBE.SetWindow.New()
 		self.finishButton:SetTop( y ); y = y + 30
 		nameLabel:SetTop( y );         y = y + 20
 		nameBox:SetTop( y );           y = y + 30
-		self.buttonToggle:SetTop( y ); y = y + 24
+		self.buttonToggle:SetTop( y ); y = y + 30
+		y = RenderStorage( set, set and state and state.statuses[ selected ] or nil, y )
 
 		self.buttonToggle:SetText( WARDROBE.Settings.button.visible and "Hide equip button" or "Show equip button" )
 
@@ -822,6 +965,7 @@ function WARDROBE.SetWindow.New()
 			self.cells[c].box.MouseClick = nil
 			self.cells[c].box.MouseEnter = nil
 			self.cells[c].box.MouseLeave = nil
+			self.cells[c].storeBox.CheckedChanged = nil
 		end
 		nameBox.TextChanged = nil
 		window.PositionChanged = nil
