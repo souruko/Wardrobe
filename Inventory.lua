@@ -60,6 +60,10 @@ end
 -- Live items are told apart only by name, so the bag index is what pins the copy down: when the
 -- button's piece goes on, its bag index is "consumed" - a same-named item still read there is
 -- ignored for a few seconds, after which everything is read afresh.
+-- But equipping into an occupied slot swaps: the item taken off lands in that very bag slot. If it
+-- has the same name (the other ring of an equal pair) hiding it would count a piece missing until
+-- the hold ran out. So the hold remembers how many of the name were carried before the equip, and
+-- only hides the bag copy while it would make one more than that - a stale read, not a swap.
 ---------------------------------------------------------------------------------------------------
 
 WARDROBE.Consumed = {}      -- [bag index] = { name, untilTime }
@@ -69,7 +73,13 @@ function WARDROBE.Consume( bagIndex, name )
 
 	if bagIndex == nil or name == nil then return end
 
-	WARDROBE.Consumed[ bagIndex ] = { name = name, untilTime = Turbine.Engine.GetGameTime() + WARDROBE.ConsumeHold }
+	-- the last read was made before the equip: the number of this name carried then
+	local snapshot = WARDROBE.State and WARDROBE.State.snapshot or nil
+	local total = snapshot and snapshot.nameCount and snapshot.nameCount[ name ] or nil
+
+	WARDROBE.Consumed[ bagIndex ] = {
+		name = name, total = total, untilTime = Turbine.Engine.GetGameTime() + WARDROBE.ConsumeHold,
+	}
 
 	-- once the hold is over the bags are trusted again: read them once more
 	WARDROBE.After( "consumed", WARDROBE.ConsumeHold + 0.1, function()
@@ -79,9 +89,11 @@ function WARDROBE.Consume( bagIndex, name )
 
 end
 
-local function IsConsumed( index, name )
+-- carried = how many of name are worn or in the bags as read now, the consumed slot included
+local function IsConsumed( index, name, carried )
 	local hold = WARDROBE.Consumed[ index ]
-	return hold ~= nil and hold.name == name and Turbine.Engine.GetGameTime() < hold.untilTime
+	if hold == nil or hold.name ~= name or Turbine.Engine.GetGameTime() >= hold.untilTime then return false end
+	return hold.total == nil or carried == nil or carried > hold.total
 end
 
 function WARDROBE.Snapshot( equipment, backpack )
@@ -119,12 +131,26 @@ function WARDROBE.Snapshot( equipment, backpack )
 	end
 
 	if backpack ~= nil then
+
+		local items, carried = {}, {}
+
+		for name, n in pairs( snapshot.nameCount ) do carried[ name ] = n end
+
 		for index = 1, SafeSize( backpack ) do
 			local item = SafeItem( backpack, index )
-			if item ~= nil and not IsConsumed( index, WARDROBE.ItemName( item ) ) then
-				Add( "bags", index, item )
+			if item ~= nil then
+				local name = WARDROBE.ItemName( item )
+				items[ #items + 1 ] = { index = index, item = item, name = name }
+				if name ~= nil then carried[ name ] = ( carried[ name ] or 0 ) + 1 end
 			end
 		end
+
+		for _, bag in ipairs( items ) do
+			if not IsConsumed( bag.index, bag.name, bag.name and carried[ bag.name ] ) then
+				Add( "bags", bag.index, bag.item )
+			end
+		end
+
 	end
 
 	return snapshot

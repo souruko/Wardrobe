@@ -718,6 +718,30 @@ for _, candidate in ipairs( WARDROBE.State.snapshot.pool ) do
 end
 check( "other item in the slot still read", helmSeen, true )
 
+-- equipping into a slot that holds the other copy of a pair swaps them: the copy taken off lands in
+-- the consumed bag slot. It has the same name, but it is no stale read - it must not count missing
+Boot( Save{ { name = "Ears", items = { Entry( 13, items.ear ), Entry( 14, items.ear2 ) } } },
+	{ fromItem = false, worn = { [13] = items.ear2 }, bags = { [3] = items.ear } } )
+check( "swap: nothing missing before", StatusOf().missing, 0 )
+WARDROBE.Consume( 3, "Earring" )
+equipment:Equip( 13, items.ear )
+backpack.items[3] = items.ear2
+Settle()
+check( "swap: the copy taken off still counts", StatusOf().missing, 0 )
+check( "swap: not shown as missing on the button", WARDROBE.Button.slot.status.missing, 0 )
+
+-- a stale read of the same pair (the bags still list the copy just put on) is still hidden
+Boot( Save{ { name = "Ears", items = { Entry( 13, items.ear ), Entry( 14, items.ear2 ) } } },
+	{ fromItem = false, bags = { [3] = items.ear, [4] = items.ear2 } } )
+WARDROBE.Consume( 3, "Earring" )
+equipment:Equip( 13, items.ear )
+Settle()
+local earInBags = 0
+for _, candidate in ipairs( WARDROBE.State.snapshot.pool ) do
+	if candidate.name == "Earring" and candidate.where == "bags" then earInBags = earInBags + 1 end
+end
+check( "stale: the copy just put on is not read from the bags", earInBags, 1 )
+
 ---------------------------------------------------------------------------------------------------
 section( "several linked copies are tried in turn" )
 ---------------------------------------------------------------------------------------------------

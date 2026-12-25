@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.2
+
+**No more red "1" after equipping one of a matching pair.** When a set holds two identical items,
+such as a pair of earrings or rings, putting one on sometimes swapped it with the other copy you
+were already wearing. The on-screen button then turned red, showed "1" as if a piece were missing,
+and you had to wait a few seconds before you could carry on. The copy that came off now counts
+straight away, and you can keep equipping without a pause.
+
 ## 0.3.1
 
 **Storing two pieces with the same name is fast again.** When a set held two items of one name, such
