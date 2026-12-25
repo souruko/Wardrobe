@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1
+
+**Storing two pieces with the same name is fast again.** When a set held two items of one name, such
+as a pair of identical rings, storing stalled for about ten seconds after the first of them while
+Wardrobe waited for a piece that had already gone. The second now follows at the normal pace. A
+piece you carry a spare copy of is also no longer reported as "not stored" after it went into the
+chest.
+
 ## 0.3.0
 
 **A new Wardrobe window.** The window is redesigned and has a fixed size. Your sets are listed down

@@ -1558,6 +1558,34 @@ check( "send failed: tried again", #throwing.drops, 1 )
 for _ = 1, 4 do stub.Tick( 0.5 ) end
 check( "send failed: then stored", Said( "1 piece stored in Gear." ), true )
 
+-- two pieces of one name (a pair of rings): once the first is stored the second still matches its
+-- slot by name, so the number carried tells it went - no waiting out the timeout
+local pair = NewStorage( true, { [1] = "Gear" } )
+first, second = Entry( RING1, items.ringA ), Entry( RING2, items.ringA2 )
+first.store, second.store = true, true
+Boot( Save{ { name = "R", items = { first, second } } }, { storage = pair, fromItem = false, bags = { [1] = items.ringA, [2] = items.ringA2 } } )
+WARDROBE.Window:Show()
+WARDROBE.StoreSet( 1 )
+check( "same name: first sent", #pair.drops, 1 )
+for _ = 1, 4 do stub.Tick( 0.5 ) end
+check( "same name: the second goes at the pace", #pair.drops, 2 )
+check( "same name: the other copy", pair.drops[2] and pair.drops[2].data, RINGA2 )
+for _ = 1, 4 do stub.Tick( 0.5 ) end
+check( "same name: both stored", Said( "2 pieces stored in Gear." ), true )
+check( "same name: none reported stuck", Said( "not stored" ), false )
+check( "same name: sent once each", #pair.drops, 2 )
+
+-- only one of the pair is in the set: the copy left behind does not make it look unstored
+local single = NewStorage( true, { [1] = "Gear" } )
+first = Entry( RING1, items.ringA ); first.store = true
+Boot( Save{ { name = "R", items = { first } } }, { storage = single, fromItem = false, bags = { [1] = items.ringA, [2] = items.ringA2 } } )
+WARDROBE.Window:Show()
+WARDROBE.StoreSet( 1 )
+for _ = 1, 6 do stub.Tick( 0.5 ) end
+check( "copy left: stored", Said( "1 piece stored in Gear." ), true )
+check( "copy left: sent once", #single.drops, 1 )
+check( "copy left: the other copy stays", backpack:IndexOf( items.ringA2 ) ~= nil, true )
+
 -- stopping a run: from either Store button
 local stopping = NewStorage( true, { [1] = "Gear" } )
 first, second = Entry( HEAD, items.helm ), Entry( CHEST, items.armour )

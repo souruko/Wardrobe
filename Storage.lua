@@ -515,6 +515,13 @@ end
 -- the pace in hundredths of a second: it is saved, and the euro client saves numbers as text
 local function Round( seconds ) return math.floor( seconds * 100 + 0.5 ) / 100 end
 
+-- how many items named name are worn or in the bags, after the last Reread
+local function Carried( name )
+	local snapshot = WARDROBE.State and WARDROBE.State.snapshot or nil
+	if snapshot == nil or name == nil then return nil end
+	return snapshot.nameCount[ name ] or 0
+end
+
 local function StorageCount()
 	local storage = WARDROBE.SharedStorage()
 	local ok, count = pcall( function() return storage:GetCount() end )
@@ -549,6 +556,7 @@ local function Run( setIndex, moves, job )
 	local refused = false
 	local arrivedSeen = false    -- ItemAdded since the last send
 	local leftAt = nil           -- when the piece on its way was first seen gone from the character
+	local carriedBefore = nil    -- same-named items on the character before the piece's first send
 	local anyRefusal = false     -- this run was refused at least once
 	local SendCurrent, Check
 
@@ -569,7 +577,9 @@ local function Run( setIndex, moves, job )
 
 		for _, move in ipairs( moves ) do
 			local record = Reread( set, move.entry )
-			if record ~= nil and not job.went( record ) then stuck[ #stuck + 1 ] = move.entry.name end
+			if not move.stored and record ~= nil and not job.went( record ) then
+				stuck[ #stuck + 1 ] = move.entry.name
+			end
 		end
 
 		WARDROBE.Redraw()
@@ -599,8 +609,16 @@ local function Run( setIndex, moves, job )
 		WARDROBE.After( "store", CHECK_DELAY, Finish )
 	end
 
+	-- true when the piece of move has left the character. By name alone a second copy (two rings
+	-- of one name) still matches the slot after the first went, so the number carried counts too.
+	local function Left( move, record )
+		if record == nil or job.went( record ) then return true end
+		local carried = Carried( move.entry.name )
+		return carriedBefore ~= nil and carried ~= nil and carried < carriedBefore
+	end
+
 	local function Advance()
-		index, tries = index + 1, 0
+		index, tries, carriedBefore = index + 1, 0, nil
 		WARDROBE.Storing.done = index - 1
 		WARDROBE.Storing.waiting = nil
 	end
@@ -620,6 +638,10 @@ local function Run( setIndex, moves, job )
 			return WARDROBE.After( "store", wait, SendCurrent )
 		end
 
+		if tries == 0 then
+			Reread( set, move.entry )
+			carriedBefore = Carried( move.entry.name )
+		end
 		tries = tries + 1
 		sentGap = lastSend and ( now - lastSend ) or nil
 		lastSend, sentAt = now, now
@@ -634,7 +656,8 @@ local function Run( setIndex, moves, job )
 			-- nothing went out: try again shortly, without counting it against the pace
 			awaiting = false
 			local record = Reread( set, move.entry )
-			if record == nil or job.went( record ) then
+			if Left( move, record ) then
+				move.stored = true
 				Advance()
 				return SendCurrent()
 			end
@@ -673,7 +696,7 @@ local function Run( setIndex, moves, job )
 		if not awaiting then return end
 		local move = moves[ index ]
 		local record = Reread( set, move.entry )
-		local left = record == nil or job.went( record )
+		local left = Left( move, record )
 		if left and leftAt == nil then leftAt = Now() end
 		local count = StorageCount()
 		local landed = countBefore == nil or count == nil or count > countBefore or arrivedSeen
@@ -684,6 +707,7 @@ local function Run( setIndex, moves, job )
 			awaiting = false
 			local floor = tonumber( pace.floor )
 			pace.gap = Round( math.max( limits.min, floor and ( floor + PROBE ) or 0, pace.gap - PROBE ) )
+			move.stored = true
 			Advance()
 			return SendCurrent()
 		end
@@ -698,6 +722,7 @@ local function Run( setIndex, moves, job )
 			awaiting = false
 			if left then
 				-- gone from the character, though the count never showed it: take it as stored
+				move.stored = true
 				Advance()
 				return SendCurrent()
 			end
