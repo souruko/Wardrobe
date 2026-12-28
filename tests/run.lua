@@ -1464,6 +1464,10 @@ check( "helm now missing", StatusOf().bySlot[ HEAD ].state, "missing" )
 check( "run over", WARDROBE.Storing, nil )
 check( "each clean move tries a little faster", WARDROBE.Settings.storePace.gap < 1.0, true )
 check( "the pace is saved", WARDROBE.Normalise( stub.store.character.wardrobeSettings ).storePace.gap, WARDROBE.Settings.storePace.gap )
+-- stored once, storing again: the pieces already away go untold
+WARDROBE.StoreSet( 1 )
+check( "already stored: not told as missing", Said( "not worn and not in your bags" ), false )
+check( "already stored: the unlinked piece still told", Said( "Armour stays: not linked" ), true )
 
 -- never a second piece while the last is still on its way
 local slow = NewStorage( true, { [1] = "Gear" } )

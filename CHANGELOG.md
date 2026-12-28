@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.3
+
+**Storing part of a set no longer fills the chat.** When you stored a set whose other pieces were
+already in the chest, Wardrobe printed a line for each of them saying it "stays: not worn and not
+in your bags". Those pieces are simply put away already, so the lines are gone. You are still told
+when a piece stays behind for a reason you can fix, such as an item that was never linked.
+
 ## 0.3.2
 
 **No more red "1" after equipping one of a matching pair.** When a set holds two identical items,

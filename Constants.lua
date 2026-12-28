@@ -7,7 +7,7 @@
 
 WARDROBE = {}
 
-WARDROBE.Version = "0.3.2"
+WARDROBE.Version = "0.3.3"
 
 WARDROBE.LocalPlayer = Turbine.Gameplay.LocalPlayer:GetInstance()
 

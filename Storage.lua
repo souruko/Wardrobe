@@ -451,7 +451,6 @@ end
 ---------------------------------------------------------------------------------------------------
 
 local REASON = {
-	missing   = "not worn and not in your bags",
 	link      = "not linked - drag it onto its slot once",
 	copy      = "you carry another item with this name - drag this copy onto its slot once",
 }
@@ -752,10 +751,11 @@ local function Run( setIndex, moves, job )
 
 end
 
--- the plan's skipped pieces, told in chat
+-- the plan's skipped pieces, told in chat. A piece neither worn nor carried goes untold: it is
+-- most likely stored already, and a partial store would list every such piece each time
 local function TellSkipped( plan, verb )
 	for _, skip in ipairs( plan.skipped ) do
-		Say( skip.entry.name .. " " .. verb .. ": " .. ( REASON[ skip.reason ] or skip.reason ) .. "." )
+		if skip.reason ~= "missing" then Say( skip.entry.name .. " " .. verb .. ": " .. ( REASON[ skip.reason ] or skip.reason ) .. "." ) end
 	end
 end
 
